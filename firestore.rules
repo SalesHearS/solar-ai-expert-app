@@ -1,0 +1,185 @@
+rules_version = '2';
+
+// Solar AI Expert – Firestore Security Rules
+// Model: every business record lives under tenants/{tenantId}/... ; access requires an ACTIVE membership
+// document tenants/{tenantId}/members/{uid}. Sales see only leads they own or are assigned to.
+// Issued quote versions, audit events and notifications are written ONLY by trusted server code
+// (Cloud Functions with the Admin SDK, which bypasses these rules). UI hiding is not authorization.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function memberPath(t) { return /databases/$(database)/documents/tenants/$(t)/members/$(uid()); }
+    function isMember(t) { return signedIn() && exists(memberPath(t)) && get(memberPath(t)).data.active == true; }
+    function role(t) { return get(memberPath(t)).data.role; }
+    function hasRole(t, roles) { return isMember(t) && role(t) in roles; }
+    function isManager(t) { return hasRole(t, ['manager', 'admin']); }
+    function canSeeAllLeads(t) { return hasRole(t, ['manager', 'admin', 'cfo']); }
+    function ownsOrAssigned(d) { return d.owner_uid == uid() || uid() in d.assignee_uids; }
+    function leadDoc(t, leadId) { return get(/databases/$(database)/documents/tenants/$(t)/leads/$(leadId)).data; }
+    function leadAccess(t, leadId) { return isMember(t) && (canSeeAllLeads(t) || ownsOrAssigned(leadDoc(t, leadId))); }
+    function unchanged(keys) { return !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys); }
+    function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function stampedCreate(t) {
+      return request.resource.data.tenant_id == t
+        && request.resource.data.created_by == uid()
+        && request.resource.data.updated_by == uid()
+        && request.resource.data.created_at is string
+        && request.resource.data.schema_version is int;
+    }
+    function stampedUpdate() {
+      return request.resource.data.updated_by == uid()
+        && request.resource.data.updated_at is string
+        && unchanged(['tenant_id', 'created_by', 'created_at', 'id']);
+    }
+
+    // Users read their own tenant pointer; it is provisioned by an admin/server.
+    match /userTenants/{userId} {
+      allow read: if signedIn() && userId == uid();
+      allow write: if false;
+    }
+
+    match /tenants/{t} {
+      allow read: if isMember(t);
+      allow write: if false;
+
+      match /members/{memberId} {
+        allow read: if signedIn() && (memberId == uid() || isManager(t));
+        // Only admins manage memberships, never their own (prevents self-escalation/lock-out mistakes).
+        allow create, update: if hasRole(t, ['admin']) && memberId != uid()
+          && request.resource.data.role in ['sales', 'engineer', 'cfo', 'manager', 'admin']
+          && request.resource.data.tenant_id == t
+          && request.resource.data.uid == memberId
+          && request.resource.data.active is bool;
+        allow delete: if false;
+      }
+
+      match /leads/{leadId} {
+        allow read: if isMember(t) && (canSeeAllLeads(t) || ownsOrAssigned(resource.data));
+        allow create: if hasRole(t, ['sales', 'manager', 'admin'])
+          && stampedCreate(t)
+          && request.resource.data.id == leadId
+          && request.resource.data.status == 'new'
+          && request.resource.data.customer_name is string && request.resource.data.customer_name.size() >= 2
+          && request.resource.data.assignee_uids is list
+          && (request.resource.data.owner_uid == uid() || isManager(t))
+          && (request.resource.data.consent == null || request.resource.data.consent.given is bool);
+        allow update: if isMember(t)
+          && (isManager(t) || (hasRole(t, ['sales', 'engineer']) && ownsOrAssigned(resource.data)))
+          && stampedUpdate()
+          && (isManager(t) || unchanged(['owner_uid', 'assignee_uids']))
+          && request.resource.data.status in ['new', 'qualified', 'surveyed', 'quoted', 'negotiating', 'won', 'lost', 'disqualified']
+          && (request.resource.data.status != 'disqualified' || (request.resource.data.disqualification_reason is string && request.resource.data.disqualification_reason.size() >= 3))
+          && (request.resource.data.status != 'lost' || (request.resource.data.lost_reason is string && request.resource.data.lost_reason.size() >= 3))
+          // closed leads can only be reopened by a manager
+          && (!(resource.data.status in ['won', 'lost', 'disqualified']) || request.resource.data.status == resource.data.status || isManager(t));
+        allow delete: if false;
+
+        // Append-only activity history.
+        match /activities/{activityId} {
+          allow read: if leadAccess(t, leadId);
+          allow create: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && stampedCreate(t) && request.resource.data.lead_id == leadId;
+          allow update, delete: if false;
+        }
+        match /followups/{followupId} {
+          allow read: if leadAccess(t, leadId);
+          allow create: if leadAccess(t, leadId) && hasRole(t, ['sales', 'manager', 'admin']) && stampedCreate(t) && request.resource.data.lead_id == leadId
+            && request.resource.data.status == 'scheduled' && request.resource.data.due_local_date is string;
+          allow update: if leadAccess(t, leadId) && hasRole(t, ['sales', 'manager', 'admin']) && stampedUpdate() && unchanged(['lead_id'])
+            && request.resource.data.status in ['scheduled', 'done', 'cancelled', 'suppressed'];
+          allow delete: if false;
+        }
+        match /surveys/{surveyId} {
+          allow read: if leadAccess(t, leadId);
+          allow create: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && request.resource.data.tenant_id == t && request.resource.data.lead_id == leadId;
+          allow update: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && unchanged(['tenant_id', 'lead_id', 'id']);
+          allow delete: if false;
+        }
+        match /attachments/{attachmentId} {
+          allow read: if leadAccess(t, leadId);
+          allow create: if leadAccess(t, leadId) && stampedCreate(t) && request.resource.data.lead_id == leadId && request.resource.data.size_bytes < 15 * 1024 * 1024;
+          allow update, delete: if false;
+        }
+      }
+
+      // Quote headers and immutable versions: server-written only.
+      match /quotes/{quoteId} {
+        allow read: if isMember(t) && (canSeeAllLeads(t) || ownsOrAssigned(resource.data));
+        allow write: if false;
+        match /versions/{versionId} {
+          allow read: if isMember(t) && (canSeeAllLeads(t) || ownsOrAssigned(get(/databases/$(database)/documents/tenants/$(t)/quotes/$(quoteId)).data));
+          allow write: if false;
+        }
+      }
+
+      // Approvals: CFO (commercial) and engineer (technical) decide; server creates requests.
+      match /approvals/{approvalId} {
+        allow read: if hasRole(t, ['cfo', 'engineer', 'manager', 'admin']) || (isMember(t) && resource.data.requested_by == uid());
+        allow create: if false;
+        allow update: if (
+            (resource.data.kind == 'commercial' && hasRole(t, ['cfo'])) || (resource.data.kind == 'technical' && hasRole(t, ['engineer']))
+          ) && resource.data.status == 'pending'
+          && request.resource.data.status in ['approved', 'rejected']
+          && request.resource.data.decided_by == uid()
+          && request.resource.data.decision_note is string
+          && onlyChanged(['status', 'decided_by', 'decided_at', 'decision_note', 'updated_at', 'updated_by']);
+        allow delete: if false;
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid());
+        allow create: if isMember(t) && stampedCreate(t) && request.resource.data.creator_uid == uid() && request.resource.data.status == 'open'
+          && exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid));
+        allow update: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid())
+          && stampedUpdate() && unchanged(['creator_uid'])
+          // only the creator (or a manager) accepts/rejects, and never their own work
+          && (!(request.resource.data.status in ['accepted', 'rejected']) || request.resource.data.status == resource.data.status
+              || ((resource.data.creator_uid == uid() || isManager(t)) && resource.data.assignee_uid != uid() && resource.data.status == 'submitted'))
+          && (request.resource.data.status != 'submitted' || request.resource.data.evidence.size() > 0);
+        allow delete: if false;
+      }
+
+      // Pricebooks: CFO/admin. Approved pricebooks are immutable except retirement.
+      match /pricebooks/{pricebookId} {
+        allow read: if isMember(t);
+        allow create: if hasRole(t, ['cfo', 'admin']) && stampedCreate(t) && request.resource.data.status == 'draft';
+        allow update: if hasRole(t, ['cfo', 'admin']) && stampedUpdate() && (
+          (resource.data.status == 'draft' && request.resource.data.status in ['draft', 'approved']
+            && (request.resource.data.status == 'draft' || (hasRole(t, ['cfo']) && request.resource.data.approvedBy == uid() && request.resource.data.approvalTimestamp is string)))
+          || (resource.data.status == 'approved' && request.resource.data.status == 'retired' && onlyChanged(['status', 'updated_at', 'updated_by']))
+        );
+        allow delete: if false;
+      }
+      match /catalog/{sku} {
+        allow read: if isMember(t);
+        allow create, update: if hasRole(t, ['engineer', 'cfo', 'admin']) && request.resource.data.tenant_id == t;
+        allow delete: if false;
+      }
+      match /tariffs/{tariffId} {
+        allow read: if isMember(t);
+        allow create, update: if hasRole(t, ['cfo', 'admin']) && request.resource.data.tenant_id == t;
+        allow delete: if false;
+      }
+
+      match /audit_events/{eventId} {
+        allow read: if isManager(t);
+        allow write: if false;
+      }
+      match /notifications/{notificationId} {
+        allow read: if isMember(t) && resource.data.recipient_uid == uid();
+        allow update: if isMember(t) && resource.data.recipient_uid == uid() && onlyChanged(['read_at']);
+        allow create, delete: if false;
+      }
+      match /settings/{settingId} {
+        allow read: if isMember(t);
+        allow write: if hasRole(t, ['admin']);
+      }
+    }
+
+    // Default deny.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

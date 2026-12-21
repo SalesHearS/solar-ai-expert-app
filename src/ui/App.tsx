@@ -1,0 +1,102 @@
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { t } from '../i18n';
+import { AppContext, type AppCtx } from './AppContext';
+import { LocalStore, type DocStore } from '../data/store';
+import { SalesService, demoServerApi, type Session } from '../data/service';
+import { DEMO_TENANT, DEMO_USERS, seedDemo } from '../data/demoSeed';
+import { firebaseEnabled } from '../data/config';
+import { LeadsPage } from './pages/LeadsPage';
+import { NewLeadPage } from './pages/NewLeadPage';
+import { LeadDetailPage } from './pages/LeadDetailPage';
+import { SurveyWizard } from './pages/SurveyWizard';
+import { FollowupsPage } from './pages/FollowupsPage';
+import { TasksPage } from './pages/TasksPage';
+import { DataPage } from './pages/DataPage';
+import { ApprovalsPage } from './pages/ApprovalsPage';
+import { AuditPage } from './pages/AuditPage';
+const FirebaseGate = lazy(() => import('./FirebaseGate').then((m) => ({ default: m.FirebaseGate })));
+
+const DEMO_USER_KEY = 'solar-ai-expert-demo-user';
+
+export function App({ store: injected, clock }: { store?: DocStore; clock?: () => string } = {}) {
+  if (firebaseEnabled && !injected) return <Suspense fallback={<p>{t('app.loading')}</p>}><FirebaseGate render={(ctx) => <Shell ctx={ctx} />} /></Suspense>;
+  return <DemoApp store={injected} clock={clock} />;
+}
+
+function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clock?: (() => string) | undefined }) {
+  const store = useMemo(() => injected ?? new LocalStore(), [injected]);
+  const now = useMemo(() => clock ?? (() => new Date().toISOString()), [clock]);
+  const [ready, setReady] = useState(false);
+  const [uid, setUid] = useState<string | null>(() => (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_USER_KEY) : null));
+  useEffect(() => { void seedDemo(store, now()).then(() => setReady(true)); }, [store, now]);
+  const ctx = useMemo<AppCtx | null>(() => {
+    const u = DEMO_USERS.find((x) => x.uid === uid);
+    if (!u) return null;
+    const session: Session = { uid: u.uid, tenantId: DEMO_TENANT, role: u.role, displayName: u.name, email: `${u.uid}@demo.invalid` };
+    const service = new SalesService(store, session, demoServerApi(store, () => session, now), now);
+    return { service, session, mode: 'demo', signOut: () => { sessionStorage.removeItem(DEMO_USER_KEY); setUid(null); } };
+  }, [uid, store, now]);
+  if (!ready) return <p>{t('app.loading')}</p>;
+  if (!ctx) {
+    return (
+      <>
+        <div className="demo-banner">{t('app.demoBanner')}</div>
+        <main>
+          <h1>{t('app.name')}</h1>
+          <div className="card">
+            <h2>{t('auth.title')}</h2>
+            <p>{t('auth.demoIntro')}</p>
+            <div className="actions">
+              {DEMO_USERS.map((u) => (
+                <button key={u.uid} className="primary" onClick={() => { sessionStorage.setItem(DEMO_USER_KEY, u.uid); setUid(u.uid); }}>
+                  {t('auth.demoAs', { name: u.name, role: t(`role.${u.role}`) })}
+                </button>
+              ))}
+            </div>
+          </div>
+        </main>
+      </>
+    );
+  }
+  return <Shell ctx={ctx} />;
+}
+
+function Shell({ ctx }: { ctx: AppCtx }) {
+  const r = ctx.session.role;
+  return (
+    <AppContext.Provider value={ctx}>
+      <BrowserRouter>
+        {ctx.mode === 'demo' && <div className="demo-banner" role="note">{t('app.demoBanner')}</div>}
+        <header className="topbar">
+          <span className="brand">{t('app.name')}</span>
+          <nav aria-label="Main">
+            <NavLink to="/leads">{t('nav.leads')}</NavLink>
+            <NavLink to="/followups">{t('nav.followups')}</NavLink>
+            <NavLink to="/tasks">{t('nav.tasks')}</NavLink>
+            {['engineer', 'cfo', 'admin', 'manager'].includes(r) && <NavLink to="/data">{t('nav.data')}</NavLink>}
+            {['engineer', 'cfo', 'manager', 'admin'].includes(r) && <NavLink to="/approvals">{t('nav.approvals')}</NavLink>}
+            {['manager', 'admin'].includes(r) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
+            <button onClick={ctx.signOut}>{t('nav.signOut')}</button>
+          </nav>
+          <span className="who">{t('auth.signedInAs', { name: ctx.session.displayName, role: t(`role.${r}`) })}</span>
+        </header>
+        <main>
+          <Routes>
+            <Route path="/" element={<Navigate to="/leads" replace />} />
+            <Route path="/leads" element={<LeadsPage />} />
+            <Route path="/leads/new" element={<NewLeadPage />} />
+            <Route path="/leads/:id" element={<LeadDetailPage />} />
+            <Route path="/leads/:id/survey" element={<SurveyWizard />} />
+            <Route path="/followups" element={<FollowupsPage />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/data" element={<DataPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/audit" element={<AuditPage />} />
+            <Route path="*" element={<Navigate to="/leads" replace />} />
+          </Routes>
+        </main>
+      </BrowserRouter>
+    </AppContext.Provider>
+  );
+}

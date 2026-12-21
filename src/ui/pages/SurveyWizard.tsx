@@ -1,0 +1,257 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { t, type MessageKey } from '../../i18n';
+import { useApp } from '../AppContext';
+import { useAsync } from '../useAsync';
+import { ErrorBox, Issues, NumberInput, Select, TextInput } from '../components';
+import { fmtDateTime, vnd } from '../format';
+import { RoofPlaneEditor } from '../RoofPlaneEditor';
+import { FollowupPanel } from '../FollowupPanel';
+import { QuoteVersions } from '../QuoteVersions';
+import { previewOptions } from '../../data/service';
+import { emptySurvey, parseMapsUrl, validateSite, validateBill, type BillEntry, type Survey } from '../../domain/survey';
+import { BILL_FIELDS, INTERVAL_FIELDS, importBills, importInterval, parseCsv, suggestMapping, toHourly } from '../../domain/csv';
+import { uuid, sha256Bytes } from '../../domain/canonical';
+import { demoYield } from '../../fixtures/demo';
+import { fetchYieldWithFallback } from '../../domain/pvgis';
+import type { EngineContext } from '../../domain/server';
+import type { ModuleSpec, RoofPlaneInput } from '../../engine';
+
+const STEPS = [1, 2, 3, 4, 5, 6, 7] as const;
+
+export function SurveyWizard() {
+  const { id = '' } = useParams();
+  const { service, mode } = useApp();
+  const lead = useAsync(() => service.getLead(id), [service, id]);
+  const loaded = useAsync(() => service.getSurvey(id), [service, id]);
+  const catalog = useAsync(() => service.listCatalog(), [service]);
+  const tariffs = useAsync(() => service.listTariffs(), [service]);
+  const [edited, setS] = useState<Survey | null>(null);
+  const [newId] = useState(() => uuid());
+  const [createdAt] = useState(() => new Date().toISOString());
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const [ctx, setCtx] = useState<EngineContext | null>(null);
+  const [validity, setValidity] = useState(30);
+  const [issued, setIssued] = useState<{ report: string; hash: string } | null>(null);
+  const [quoteKey, setQuoteKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [photos, setPhotos] = useState<Array<{ name: string; url: string; sha: string }>>([]);
+
+  const s: Survey | null = edited ?? (loaded.loading || !lead.data ? null : loaded.data ?? emptySurvey(newId, service.session.tenantId, id, lead.data.owner_uid, createdAt));
+
+  if (!s || !lead.data) return <><ErrorBox error={lead.error ?? loaded.error} /><p>{t('app.loading')}</p></>;
+  const module = catalog.data?.find((c) => c.approved && c.spec?.category === 'module')?.spec as ModuleSpec | undefined;
+  const update = (patch: Partial<Survey>) => setS({ ...s, ...patch });
+
+  async function save(next: Survey = s!) {
+    setErr(null);
+    try { const saved = await service.saveSurvey(next); setS(saved); setSavedAt(saved.updated_at); return saved; } catch (e) { setErr(e); return null; }
+  }
+  async function go(step: number) { const saved = await save({ ...s!, step }); if (saved) setCtx(null); }
+
+  const step = s.step;
+  const siteIssues = validateSite(s.site);
+  return (
+    <>
+      <Link to={`/leads/${id}`}>← {lead.data.customer_name}</Link>
+      <h1>{t('survey.title')}</h1>
+      <nav className="stepper" aria-label={t('survey.step', { n: step })}>
+        {STEPS.map((n) => <button key={n} aria-current={n === step ? 'step' : undefined} onClick={() => go(n)}>{n}. {t(`survey.steps.${n}` as MessageKey)}</button>)}
+      </nav>
+      <p className="muted" role="status">{t('survey.step', { n: step })}{savedAt ? ` · ${t('survey.savedAt', { time: fmtDateTime(savedAt) })}` : ''}</p>
+      <ErrorBox error={err} />
+
+      {step === 1 && (
+        <section className="card">
+          <h2>{t('survey.steps.1')}</h2>
+          <dl className="kv"><dt>{t('leads.name')}</dt><dd>{lead.data.customer_name}</dd><dt>{t('leads.phone')}</dt><dd>{lead.data.phone || '—'}</dd><dt>{t('leads.address')}</dt><dd>{lead.data.address || '—'}</dd></dl>
+          {lead.data.consent?.given ? <p className="alert ok">✓ {t('leads.consentGiven')}</p> : <p className="alert warn">{t('leads.consentMissing')} <Link to={`/leads/${id}`}>{t('leads.recordConsent')}</Link></p>}
+        </section>
+      )}
+
+      {step === 2 && (
+        <section className="card">
+          <h2>{t('survey.steps.2')}</h2>
+          <TextInput label={t('survey.site.address')} value={s.site.address || lead.data.address} onChange={(v) => update({ site: { ...s.site, address: v } })} />
+          <div className="row">
+            <TextInput label={t('survey.site.maps')} value={s.site.mapsUrl} onChange={(v) => update({ site: { ...s.site, mapsUrl: v } })} />
+            <button onClick={() => { const c = parseMapsUrl(s.site.mapsUrl); if (c) update({ site: { ...s.site, lat: c.lat, lon: c.lon } }); else setErr(new Error('No coordinates found in this link. Open the place in Google Maps and copy the full URL, or enter coordinates.')); }}>{t('survey.site.useMaps')}</button>
+          </div>
+          <button onClick={() => navigator.geolocation?.getCurrentPosition((p) => update({ site: { ...s.site, lat: Math.round(p.coords.latitude * 1e6) / 1e6, lon: Math.round(p.coords.longitude * 1e6) / 1e6, gpsAccuracyM: Math.round(p.coords.accuracy), gpsCapturedAt: new Date().toISOString() } }), (e) => setErr(new Error(`GPS unavailable: ${e.message}. Enter coordinates or a Maps link.`)), { enableHighAccuracy: true, timeout: 15000 })}>{t('survey.site.gps')}</button>
+          {s.site.gpsAccuracyM !== null && <p className="muted">{t('survey.site.accuracy', { m: s.site.gpsAccuracyM })}</p>}
+          <div className="grid2">
+            <NumberInput label={t('survey.site.lat')} required min={-90} max={90} value={s.site.lat} onChange={(v) => update({ site: { ...s.site, lat: v } })} />
+            <NumberInput label={t('survey.site.lon')} required min={-180} max={180} value={s.site.lon} onChange={(v) => update({ site: { ...s.site, lon: v } })} />
+            <Select label={t('survey.site.building')} value={s.site.buildingType} onChange={(v) => update({ site: { ...s.site, buildingType: v } })} options={['house', 'shophouse', 'factory', 'warehouse', 'office', 'farm', 'other'].map((v) => ({ value: v, label: v }))} />
+            <Select label={t('survey.site.phase')} value={String(s.site.phase ?? '')} onChange={(v) => update({ site: { ...s.site, phase: v === '' ? null : (Number(v) as 1 | 3) } })} options={[{ value: '', label: '—' }, { value: '1', label: '1-phase' }, { value: '3', label: '3-phase' }]} />
+          </div>
+          <Issues issues={siteIssues} />
+          <label className="field">{t('survey.site.photos')}<input type="file" accept="image/*" capture="environment" multiple onChange={async (e) => {
+            const files = [...(e.target.files ?? [])];
+            const out = [];
+            for (const f of files) out.push({ name: f.name, url: URL.createObjectURL(f), sha: await sha256Bytes(new Uint8Array(await f.arrayBuffer())) });
+            setPhotos([...photos, ...out]);
+            update({ photos: [...s.photos, ...out.map((o) => `${o.name}#sha256=${o.sha}`)] });
+          }} /><span className="hint">{t('survey.site.photoHint')}</span></label>
+          <div className="thumbs">{photos.map((p) => <img key={p.sha} src={p.url} alt={p.name} />)}</div>
+          {s.photos.length > 0 && <p className="muted">{s.photos.length} photo record(s) with SHA-256 fingerprints.</p>}
+        </section>
+      )}
+
+      {step === 3 && (
+        <section>
+          <h2>{t('survey.steps.3')}</h2>
+          {s.roofPlanes.map((r, i) => (
+            <RoofPlaneEditor key={r.id} plane={r} module={module} yieldSource={s.yields[r.id]}
+              onChange={(np) => update({ roofPlanes: s.roofPlanes.map((x, k) => (k === i ? np : x)) })}
+              onRemove={() => { const y = { ...s.yields }; delete y[r.id]; update({ roofPlanes: s.roofPlanes.filter((_, k) => k !== i), yields: y }); }}
+              onYieldDemo={() => update({ yields: { ...s.yields, [r.id]: demoYield(s.site.lat ?? 10.8, s.site.lon ?? 106.7, r.tiltDeg, r.azimuthDeg) } })}
+              onYieldManual={(monthly, note) => update({ yields: { ...s.yields, [r.id]: { kind: 'manual', monthlyKwhPerKwp: monthly, lossesPct: 0, datasetVersion: null, fetchedAt: new Date().toISOString(), cacheKey: null, inputs: { lat: s.site.lat ?? NaN, lon: s.site.lon ?? NaN, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg }, note: `Manual entry by ${service.session.displayName}: ${note}`, state: 'UNVERIFIED' } } })}
+              onYieldPvgis={mode === 'firebase' ? async () => {
+                const saved = await save(); // the survey is saved BEFORE any external call
+                if (!saved) return;
+                const y = await fetchYieldWithFallback({ lat: s.site.lat ?? NaN, lon: s.site.lon ?? NaN, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg, lossesPct: 14 });
+                if (y.ok) update({ yields: { ...saved.yields, [r.id]: y.yield } }); else setErr(new Error(`${y.message} The survey is saved; enter the yield manually or use DEMO.`));
+              } : null}
+            />
+          ))}
+          <button className="primary" onClick={() => { const pid = uuid(); const plane: RoofPlaneInput = { id: pid, label: `Roof ${s.roofPlanes.length + 1}`, geometry: { kind: 'rect', lengthM: 10, widthM: 6 }, tiltDeg: 10, azimuthDeg: 180, material: 'metal sheet', setbackM: 0.5, obstacles: [], corridors: [], shadingLoss: 0, measurementSource: 'tape_measured', confidence: 0.8 }; update({ roofPlanes: [...s.roofPlanes, plane] }); }}>{t('survey.roof.add')}</button>
+        </section>
+      )}
+
+      {step === 4 && <BillsStep s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
+
+      {step === 5 && (
+        <section className="card">
+          <h2>{t('survey.steps.5')}</h2>
+          <div className="grid2">
+            <NumberInput label={t('survey.goals.budget')} min={0} value={s.goals.budgetVnd} onChange={(v) => update({ goals: { ...s.goals, budgetVnd: v } })} />
+            <Select label={t('survey.goals.priority')} value={s.goals.priority} onChange={(v) => update({ goals: { ...s.goals, priority: v } })} options={(['savings', 'balanced', 'backup'] as const).map((p) => ({ value: p, label: t(`survey.goals.priority.${p}`) }))} />
+            <NumberInput label={t('survey.goals.critical')} min={0} value={s.goals.criticalLoadKw} onChange={(v) => update({ goals: { ...s.goals, criticalLoadKw: v } })} />
+            <NumberInput label={t('survey.goals.hours')} min={0} value={s.goals.backupHours} onChange={(v) => update({ goals: { ...s.goals, backupHours: v } })} />
+          </div>
+          <label className="check"><input type="checkbox" checked={s.goals.wantsExpansion} onChange={(e) => update({ goals: { ...s.goals, wantsExpansion: e.target.checked } })} /> {t('survey.goals.expansion')}</label>
+          <label className="field">{t('survey.goals.notes')}<textarea value={s.goals.notes} onChange={(e) => update({ goals: { ...s.goals, notes: e.target.value } })} /></label>
+        </section>
+      )}
+
+      {step === 6 && (
+        <section>
+          <h2>{t('survey.steps.6')}</h2>
+          <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { setCtx(await previewOptions(service, saved)); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.options.run')}</button>
+          {ctx && <OptionsView ctx={ctx} />}
+        </section>
+      )}
+
+      {step === 7 && (
+        <section>
+          <h2>{t('survey.steps.7')}</h2>
+          <div className="card">
+            <NumberInput label={t('survey.quote.validity')} min={1} max={90} value={validity} onChange={(v) => setValidity(v ?? 30)} />
+            <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { const q = await service.issueQuote(id, validity); setIssued({ report: q.snapshot.report_id, hash: q.content_hash }); setQuoteKey((k) => k + 1); lead.reload(); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.quote.issue')}</button>
+            {issued && <p className="alert ok" role="status">{t('survey.quote.issued', { report: issued.report, hash: issued.hash.slice(0, 16) + '…' })}</p>}
+            <QuoteVersions leadId={id} refreshKey={quoteKey} />
+          </div>
+          <p>{t('survey.quote.followupHint')}</p>
+          <FollowupPanel leadId={id} closed={['won', 'lost', 'disqualified'].includes(lead.data.status)} />
+          <button onClick={async () => { const saved = await save(); if (saved) { try { await service.completeSurvey(saved); lead.reload(); setSavedAt(new Date().toISOString()); } catch (e) { setErr(e); } } }}>{t('survey.complete')}</button>
+        </section>
+      )}
+
+      <div className="sticky-actions">
+        <button disabled={step <= 1} onClick={() => go(step - 1)}>{t('app.back')}</button>
+        <button onClick={() => save()}>{t('app.saveDraft')}</button>
+        <button className="primary" disabled={step >= 7} onClick={() => go(step + 1)}>{t('app.next')}</button>
+      </div>
+    </>
+  );
+}
+
+function BillsStep({ s, update, tariffs, confirmer }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string }) {
+  const [csvErr, setCsvErr] = useState<string | null>(null);
+  const setBill = (i: number, patch: Partial<BillEntry>) => update({ bills: s.bills.map((b, k) => (k === i ? { ...b, ...patch } : b)) });
+  return (
+    <section className="card">
+      <h2>{t('survey.steps.4')}</h2>
+      <Select label={t('survey.bills.tariff')} value={s.tariffId} onChange={(v) => update({ tariffId: v })} options={[{ value: '', label: '—' }, ...tariffs]} />
+      <p className="muted">{t('survey.bills.recommend', { n: s.bills.length })}</p>
+      {s.bills.map((b, i) => {
+        const issues = validateBill(b);
+        return (
+          <div key={b.id} className="row" style={{ borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
+            <TextInput label={t('survey.bills.start')} type="date" value={b.periodStart} onChange={(v) => setBill(i, { periodStart: v })} />
+            <TextInput label={t('survey.bills.end')} type="date" value={b.periodEnd} onChange={(v) => setBill(i, { periodEnd: v })} />
+            <NumberInput label={t('survey.bills.kwh')} min={0} value={b.kwh} onChange={(v) => setBill(i, { kwh: v ?? NaN })} />
+            <NumberInput label={t('survey.bills.amount')} min={0} value={b.totalVnd} onChange={(v) => setBill(i, { totalVnd: v ?? NaN })} />
+            <span className="badge">{b.source}</span>
+            {b.source === 'ocr' && !b.confirmedBy && <button onClick={() => setBill(i, { confirmedBy: confirmer, confirmedAt: new Date().toISOString() })}>{t('survey.bills.confirm')}</button>}
+            <button className="danger" onClick={() => update({ bills: s.bills.filter((_, k) => k !== i) })}>{t('app.remove')}</button>
+            {issues.length > 0 && <div style={{ flexBasis: '100%' }}><Issues issues={issues} /></div>}
+          </div>
+        );
+      })}
+      <div className="actions">
+        <button className="primary" onClick={() => update({ bills: [...s.bills, { id: uuid(), periodStart: '', periodEnd: '', kwh: NaN, totalVnd: NaN, tariffId: s.tariffId, source: 'manual', ocrConfidence: null, confirmedBy: confirmer, confirmedAt: new Date().toISOString() }] })}>{t('survey.bills.add')}</button>
+      </div>
+      <label className="field">{t('survey.bills.csv')}<input type="file" accept=".csv,text/csv" onChange={async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        const rows = parseCsv(await f.text());
+        const r = importBills(rows, suggestMapping(rows[0] ?? [], BILL_FIELDS));
+        if (r.errors.length) { setCsvErr(r.errors.slice(0, 5).map((x) => `Row ${x.row} ${x.field}: ${x.message}`).join('; ')); return; }
+        setCsvErr(null);
+        update({ bills: [...s.bills, ...r.bills.map((b) => ({ id: uuid(), periodStart: b.periodStart, periodEnd: b.periodEnd, kwh: b.kwh, totalVnd: b.totalVnd, tariffId: b.tariffId || s.tariffId, source: 'csv' as const, ocrConfidence: null, confirmedBy: b.confirmedBy ?? confirmer, confirmedAt: new Date().toISOString() }))] });
+      }} /></label>
+      <label className="field">{t('survey.bills.interval')}<input type="file" accept=".csv,text/csv" onChange={async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        const rows = parseCsv(await f.text());
+        const r = importInterval(rows, suggestMapping(rows[0] ?? [], INTERVAL_FIELDS));
+        if (!r.data) { setCsvErr(r.errors.slice(0, 5).map((x) => `Row ${x.row} ${x.field}: ${x.message}`).join('; ')); return; }
+        setCsvErr(null);
+        update({ interval: { startIso: r.data.startIso, intervalMinutes: r.data.intervalMinutes, hourly: toHourly(r.data.values, r.data.intervalMinutes), source: `${f.name} (${r.data.intervalMinutes}-min, ${r.data.flagged} flagged)` } });
+      }} /></label>
+      {csvErr && <p className="alert error" role="alert">{csvErr}</p>}
+      {s.interval && <p className="muted">{t('survey.bills.intervalLoaded', { n: s.interval.hourly.length, start: s.interval.startIso })}</p>}
+    </section>
+  );
+}
+
+function OptionsView({ ctx }: { ctx: EngineContext }) {
+  const out = ctx.out;
+  return (
+    <>
+      {out.blocked && <p className="alert error">{t('survey.options.blocked')}</p>}
+      <Issues issues={out.issues} />
+      {out.missingData.length > 0 && <div className="alert info"><strong>{t('survey.options.missing')}:</strong><ul>{out.missingData.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+      {!out.blocked && <p className="muted">{t('survey.options.evaluated', { valid: out.validCandidates, evaluated: out.candidatesEvaluated })}</p>}
+      <div className="options">
+        {out.options.map((o) => {
+          const c = o.candidate;
+          return (
+            <article key={o.tier} className="card option" aria-label={o.tier}>
+              <h3>{o.tier.toUpperCase()} {(ctx.pricebook?.demo || ctx.tariffDoc.tariff.demo) && <span className="badge demo">DEMO</span>}</h3>
+              <p className="muted">{o.objective}</p>
+              {c && (
+                <dl className="kv">
+                  <dt>PV</dt><dd>{c.moduleCount} × {c.module.sku} = {c.dcKwp.toFixed(2)} kWp</dd>
+                  <dt>Inverter</dt><dd>{c.inverterCount} × {c.inverter.sku}</dd>
+                  <dt>Strings</dt><dd>{c.strings.strings} × {c.strings.modulesPerString}</dd>
+                  {c.bess && <><dt>Battery</dt><dd>{c.bess.units} × {c.bess.spec.sku}</dd></>}
+                  <dt>Yield</dt><dd>{Math.round(c.annualPvKwh).toLocaleString('en-US')} kWh/yr</dd>
+                  <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? 'n/a' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{c.selfUseState}</span>}</dd>
+                  <dt>CAPEX</dt><dd>{vnd(c.capex.totalVnd)}</dd>
+                  <dt>Year-1 savings</dt><dd>{vnd(c.year1SavingsVnd)}</dd>
+                  <dt>NPV</dt><dd>{vnd(c.finance.npvVnd)}</dd>
+                  <dt>IRR</dt><dd>{c.finance.irr.irrPct === null ? 'n/a' : `${c.finance.irr.irrPct.toFixed(1)}%`}</dd>
+                  <dt>Payback</dt><dd>{c.finance.simplePaybackYears === null ? '—' : `${c.finance.simplePaybackYears} yr`}</dd>
+                </dl>
+              )}
+              <ul>{o.explanation.map((e, i) => <li key={i} className="muted">{e}</li>)}</ul>
+            </article>
+          );
+        })}
+      </div>
+      <details className="card"><summary>Assumptions</summary><ul>{ctx.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
+    </>
+  );
+}

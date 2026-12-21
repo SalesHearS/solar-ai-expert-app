@@ -1,0 +1,324 @@
+/**
+ * Client-side application service. Enforces domain rules before writing (Security Rules re-enforce them
+ * server-side in Firebase mode) and routes trusted operations (quote issue, reminders, audit) to the server.
+ */
+import type { DocStore } from './store';
+import { prepareEngine, serverIssueQuote, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
+import { findDuplicates } from '../domain/dedup';
+import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
+import { taskTransition } from '../domain/tasks';
+import { uuid } from '../domain/canonical';
+import type { QuoteVersion } from '../domain/quote';
+import type { Survey } from '../domain/survey';
+import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Lead, LeadStatus, Member, Role, Task, TaskStatus } from '../domain/types';
+import type { Pricebook } from '../engine/pricebook';
+import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../fixtures/demo';
+import { localDate } from '../engine/time';
+import type { FinanceAssumptions } from '../engine/candidates';
+
+export interface Session { uid: string; tenantId: string; role: Role; displayName: string; email: string }
+
+/** Server calls: DEMO runs them in-browser, Firebase calls HTTPS callable functions. */
+export interface ServerApi {
+  issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions): Promise<QuoteVersion>;
+  runReminders(): Promise<ReminderRunResult>;
+  /** DEMO writes audit locally; in Firebase mode audit is written by Firestore triggers, so this is a no-op. */
+  audit(e: { action: string; entity: string; entity_id: string; before?: unknown; after?: unknown; reason?: string | null }): Promise<void>;
+}
+
+export class ValidationError extends Error {
+  constructor(public readonly fieldErrors: Record<string, string>) { super(Object.values(fieldErrors).join('; ')); }
+}
+
+export function demoServerApi(store: DocStore, session: () => Session, clock: () => string): ServerApi {
+  return {
+    issueQuote: (leadId, validityDays, finance) => {
+      const s = session();
+      return serverIssueQuote(store, { tenantId: s.tenantId, leadId, actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock(), validityDays, finance, temps: DEFAULT_TEMPS, allowDemo: true });
+    },
+    runReminders: () => serverRunReminders(store, session().tenantId, clock()),
+    audit: async (e) => { const s = session(); await writeAudit(store, { id: uuid(), tenant_id: s.tenantId, at: clock(), actor_uid: s.uid, request_id: uuid(), ...e }); },
+  };
+}
+
+export class SalesService {
+  constructor(public readonly store: DocStore, public readonly session: Session, private server: ServerApi, private clock: () => string = () => new Date().toISOString()) {}
+
+  private get tp() { return tenantPath(this.session.tenantId); }
+  private meta() {
+    const now = this.clock();
+    return { tenant_id: this.session.tenantId, created_at: now, created_by: this.session.uid, updated_at: now, updated_by: this.session.uid, schema_version: 1 };
+  }
+  private stamp() { return { updated_at: this.clock(), updated_by: this.session.uid }; }
+  private seesAll() { return ['manager', 'admin', 'cfo'].includes(this.session.role); }
+
+  // ---------- members ----------
+  async listMembers(): Promise<Member[]> {
+    return this.store.list<Member>(`${this.tp}/members`).catch(() => [this.selfMember()]);
+  }
+  private selfMember(): Member { return { uid: this.session.uid, tenant_id: this.session.tenantId, email: this.session.email, display_name: this.session.displayName, role: this.session.role, active: true }; }
+
+  // ---------- leads ----------
+  async listLeads(): Promise<Lead[]> {
+    let leads: Lead[];
+    if (this.seesAll()) leads = await this.store.list<Lead>(`${this.tp}/leads`);
+    else {
+      const [own, assigned] = await Promise.all([
+        this.store.list<Lead>(`${this.tp}/leads`, [{ field: 'owner_uid', op: '==', value: this.session.uid }]),
+        this.store.list<Lead>(`${this.tp}/leads`, [{ field: 'assignee_uids', op: 'array-contains', value: this.session.uid }]),
+      ]);
+      const map = new Map([...own, ...assigned].map((l) => [l.id, l]));
+      leads = [...map.values()];
+    }
+    return leads.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+
+  getLead(id: string): Promise<Lead | null> { return this.store.get<Lead>(`${this.tp}/leads/${id}`); }
+
+  /** Validate and look for duplicates among leads this user can see. Never merges. */
+  async checkLead(input: LeadInput) {
+    const parsed = leadInputSchema.safeParse(input);
+    if (!parsed.success) {
+      const fe: Record<string, string> = {};
+      for (const i of parsed.error.issues) fe[String(i.path[0] ?? 'form')] ??= i.message;
+      throw new ValidationError(fe);
+    }
+    const norm = normalizedFields(parsed.data);
+    const visible = await this.listLeads();
+    return { data: parsed.data, norm, duplicates: findDuplicates({ ...norm, customer_name: parsed.data.customer_name }, visible) };
+  }
+
+  async createLead(input: LeadInput, opts: { acknowledgedDuplicates: boolean; consent: Consent | null }): Promise<Lead> {
+    const { data, norm, duplicates } = await this.checkLead(input);
+    if (duplicates.length && !opts.acknowledgedDuplicates) throw new ValidationError({ duplicates: 'leads.errors.duplicatesNotAcknowledged' });
+    const id = uuid();
+    const lead: Lead = {
+      id, ...this.meta(), status: 'new', ...data, ...norm, owner_uid: this.session.uid, assignee_uids: [],
+      consent: opts.consent, disqualification_reason: null, lost_reason: null, duplicate_warnings: duplicates,
+    };
+    await this.store.create(`${this.tp}/leads/${id}`, lead);
+    await this.addActivity(id, 'created', 'Lead created', true);
+    await this.server.audit({ action: 'lead.create', entity: 'lead', entity_id: id, after: lead });
+    return lead;
+  }
+
+  async updateLead(id: string, patch: Partial<Pick<Lead, 'notes' | 'contact_person' | 'lead_source' | 'address'>>): Promise<void> {
+    const before = await this.getLead(id);
+    const p: Record<string, unknown> = { ...patch, ...this.stamp() };
+    if (patch.address !== undefined) p.address_normalized = normalizedFields({ phone: '', email: '', address: patch.address }).address_normalized;
+    await this.store.update(`${this.tp}/leads/${id}`, p);
+    await this.server.audit({ action: 'lead.update', entity: 'lead', entity_id: id, before, after: p });
+  }
+
+  async recordConsent(id: string, consent: Omit<Consent, 'recorded_at' | 'recorded_by'>): Promise<void> {
+    const c: Consent = { ...consent, recorded_at: this.clock(), recorded_by: this.session.uid };
+    await this.store.update(`${this.tp}/leads/${id}`, { consent: c, ...this.stamp() });
+    await this.server.audit({ action: 'lead.consent', entity: 'lead', entity_id: id, after: c });
+  }
+
+  async changeStatus(id: string, to: LeadStatus, reason: string | null): Promise<void> {
+    const lead = await this.getLead(id);
+    if (!lead) throw new Error('Lead not found');
+    const patch = { ...transition(lead, to, this.session.role, reason), ...this.stamp() };
+    await this.store.update(`${this.tp}/leads/${id}`, patch);
+    await this.addActivity(id, 'status_changed', `Status ${lead.status} → ${to}${reason ? `: ${reason}` : ''}`, !['won', 'lost', 'disqualified'].includes(to));
+    if (['won', 'lost', 'disqualified'].includes(to)) {
+      const fus = await this.listFollowups(id);
+      for (const fid of followupsToSuppress({ status: to }, fus)) await this.store.update(`${this.tp}/leads/${id}/followups/${fid}`, { status: 'suppressed', ...this.stamp() });
+    }
+    await this.server.audit({ action: 'lead.status', entity: 'lead', entity_id: id, before: { status: lead.status }, after: patch, reason });
+  }
+
+  async reassign(id: string, ownerUid: string, assigneeUids: string[]): Promise<void> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can reassign leads.');
+    const before = await this.getLead(id);
+    await this.store.update(`${this.tp}/leads/${id}`, { owner_uid: ownerUid, assignee_uids: assigneeUids, ...this.stamp() });
+    const header = await this.store.get<QuoteHeader>(`${this.tp}/quotes/${id}`);
+    if (header && this.store.mode === 'demo') await this.store.update(`${this.tp}/quotes/${id}`, { owner_uid: ownerUid, assignee_uids: assigneeUids });
+    await this.server.audit({ action: 'lead.reassign', entity: 'lead', entity_id: id, before: { owner_uid: before?.owner_uid, assignee_uids: before?.assignee_uids }, after: { owner_uid: ownerUid, assignee_uids: assigneeUids } });
+  }
+
+  // ---------- activities ----------
+  async addActivity(leadId: string, kind: ActivityKind, summary: string, eligible: boolean): Promise<Activity> {
+    const id = uuid();
+    const a: Activity = { id, ...this.meta(), lead_id: leadId, kind, summary, occurred_at: this.clock(), eligible_for_followup: eligible };
+    await this.store.create(`${this.tp}/leads/${leadId}/activities/${id}`, a);
+    if (eligible) {
+      const fus = await this.listFollowups(leadId);
+      for (const r of rebaseRoutine(fus, a.occurred_at, this.clock())) await this.store.update(`${this.tp}/leads/${leadId}/followups/${r.id}`, { ...r.patch, ...this.stamp() });
+    }
+    return a;
+  }
+  async listActivities(leadId: string): Promise<Activity[]> {
+    return (await this.store.list<Activity>(`${this.tp}/leads/${leadId}/activities`)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+  }
+
+  // ---------- follow-ups ----------
+  async listFollowups(leadId: string): Promise<Followup[]> {
+    return (await this.store.list<Followup>(`${this.tp}/leads/${leadId}/followups`)).sort((a, b) => a.due_at.localeCompare(b.due_at));
+  }
+  async listAllMyFollowups(): Promise<Array<Followup & { lead_name: string }>> {
+    const leads = await this.listLeads();
+    const out: Array<Followup & { lead_name: string }> = [];
+    for (const l of leads) for (const f of await this.listFollowups(l.id)) out.push({ ...f, lead_name: l.customer_name });
+    return out.sort((a, b) => a.due_at.localeCompare(b.due_at));
+  }
+  async scheduleFollowup(leadId: string, choice: FollowupChoice, note: string): Promise<Followup> {
+    const lead = await this.getLead(leadId);
+    if (!lead) throw new Error('Lead not found');
+    if (['won', 'lost', 'disqualified'].includes(lead.status) && choice.kind === 'routine') throw new Error('Routine follow-ups are not scheduled for closed leads.');
+    const acts = await this.listActivities(leadId);
+    const base = acts.find((a) => a.eligible_for_followup);
+    const p = planDue(base?.occurred_at ?? this.clock(), choice, this.clock());
+    const id = uuid();
+    const f: Followup = { id, ...this.meta(), lead_id: leadId, owner_uid: lead.owner_uid, status: 'scheduled', kind: p.kind, offset_days: p.offset_days, due_local_date: p.due_local_date, due_at: p.due_at, base_activity_id: base?.id ?? null, snoozed_from: null, note };
+    await this.store.create(`${this.tp}/leads/${leadId}/followups/${id}`, f);
+    await this.server.audit({ action: 'followup.schedule', entity: 'followup', entity_id: id, after: f });
+    return f;
+  }
+  async completeFollowup(leadId: string, id: string, outcome: string): Promise<void> {
+    await this.store.update(`${this.tp}/leads/${leadId}/followups/${id}`, { status: 'done', note: outcome, ...this.stamp() });
+    await this.addActivity(leadId, 'followup_done', `Follow-up done: ${outcome}`, true);
+    await this.server.audit({ action: 'followup.done', entity: 'followup', entity_id: id, after: { outcome } });
+  }
+  async snoozeFollowup(leadId: string, id: string, newDate: string): Promise<void> {
+    const f = await this.store.get<Followup>(`${this.tp}/leads/${leadId}/followups/${id}`);
+    if (!f) throw new Error('Follow-up not found');
+    const patch = snooze(f, newDate, this.clock());
+    await this.store.update(`${this.tp}/leads/${leadId}/followups/${id}`, { ...patch, ...this.stamp() });
+    await this.server.audit({ action: 'followup.snooze', entity: 'followup', entity_id: id, before: { due: f.due_local_date }, after: patch });
+  }
+  runReminders(): Promise<ReminderRunResult> { return this.server.runReminders(); }
+  async listNotifications(): Promise<Array<{ id: string; lead_id: string; followup_id: string; created_at: string; read_at: string | null }>> {
+    return (await this.store.list<{ id: string; lead_id: string; followup_id: string; created_at: string; read_at: string | null; recipient_uid: string }>(`${this.tp}/notifications`, [{ field: 'recipient_uid', op: '==', value: this.session.uid }])).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  // ---------- surveys ----------
+  async getSurvey(leadId: string): Promise<Survey | null> {
+    const list = await this.store.list<Survey>(`${this.tp}/leads/${leadId}/surveys`);
+    return list.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
+  }
+  /** Always saves the draft first; external calls (PVGIS/OCR) happen only after a successful save. */
+  async saveSurvey(s: Survey): Promise<Survey> {
+    const next = { ...s, updated_at: this.clock() };
+    await this.store.set(`${this.tp}/leads/${s.lead_id}/surveys/${s.id}`, next);
+    return next;
+  }
+  async completeSurvey(s: Survey): Promise<void> {
+    await this.saveSurvey({ ...s, status: 'complete' });
+    const lead = await this.getLead(s.lead_id);
+    if (lead && ['new', 'qualified'].includes(lead.status)) {
+      if (lead.status === 'new') await this.changeStatus(s.lead_id, 'qualified', null);
+      await this.changeStatus(s.lead_id, 'surveyed', null);
+    } else await this.addActivity(s.lead_id, 'survey_saved', 'Survey updated', true);
+  }
+
+  // ---------- quotes ----------
+  async issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions = DEFAULT_FINANCE): Promise<QuoteVersion> {
+    const qv = await this.server.issueQuote(leadId, validityDays, finance);
+    const lead = await this.getLead(leadId);
+    if (lead && ['surveyed', 'negotiating', 'quoted'].includes(lead.status) && lead.status !== 'quoted') await this.changeStatus(leadId, 'quoted', null);
+    await this.addActivity(leadId, 'quote_issued', `Quote ${qv.snapshot.report_id} issued (SHA-256 ${qv.content_hash.slice(0, 12)}…)`, true);
+    return qv;
+  }
+  async listQuoteVersions(leadId: string): Promise<QuoteVersion[]> {
+    return (await this.store.list<QuoteVersion>(`${this.tp}/quotes/${leadId}/versions`)).sort((a, b) => b.snapshot.version - a.snapshot.version);
+  }
+  async listApprovals(): Promise<Array<{ id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null }>> {
+    return this.store.list(`${this.tp}/approvals`);
+  }
+  async decideApproval(id: string, kind: 'commercial' | 'technical', approve: boolean, note: string): Promise<void> {
+    const allowed = kind === 'commercial' ? 'cfo' : 'engineer';
+    if (this.session.role !== allowed) throw new Error(`Only the ${allowed.toUpperCase()} can decide a ${kind} approval.`);
+    if (note.trim().length < 3) throw new Error('A decision note is required.');
+    const patch = { status: approve ? 'approved' : 'rejected', decided_by: this.session.uid, decided_at: this.clock(), decision_note: note.trim(), ...this.stamp() };
+    await this.store.update(`${this.tp}/approvals/${id}`, patch);
+    await this.server.audit({ action: `approval.${patch.status}`, entity: 'approval', entity_id: id, after: patch });
+  }
+
+  // ---------- tasks ----------
+  async listTasks(): Promise<Task[]> {
+    let tasks: Task[];
+    if (['manager', 'admin'].includes(this.session.role)) tasks = await this.store.list<Task>(`${this.tp}/tasks`);
+    else {
+      const [a, b] = await Promise.all([
+        this.store.list<Task>(`${this.tp}/tasks`, [{ field: 'assignee_uid', op: '==', value: this.session.uid }]),
+        this.store.list<Task>(`${this.tp}/tasks`, [{ field: 'creator_uid', op: '==', value: this.session.uid }]),
+      ]);
+      tasks = [...new Map([...a, ...b].map((t) => [t.id, t])).values()];
+    }
+    return tasks.sort((a, b) => a.due_local_date.localeCompare(b.due_local_date));
+  }
+  async createTask(p: { title: string; assignee_uid: string; due_local_date: string; priority: Task['priority']; lead_id: string | null; checklist: string[] }): Promise<Task> {
+    if (p.title.trim().length < 3) throw new ValidationError({ title: 'tasks.errors.titleRequired' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.due_local_date)) throw new ValidationError({ due_local_date: 'tasks.errors.dueRequired' });
+    const id = uuid();
+    const t: Task = { id, ...this.meta(), lead_id: p.lead_id, title: p.title.trim(), creator_uid: this.session.uid, assignee_uid: p.assignee_uid, due_local_date: p.due_local_date, priority: p.priority, status: 'open', checklist: p.checklist.filter((c) => c.trim()).map((text) => ({ text: text.trim(), done: false })), evidence: [], acceptance_note: null, escalated: false };
+    await this.store.create(`${this.tp}/tasks/${id}`, t);
+    await this.server.audit({ action: 'task.create', entity: 'task', entity_id: id, after: t });
+    return t;
+  }
+  async moveTask(id: string, to: TaskStatus, note: string | null): Promise<void> {
+    const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
+    if (!t) throw new Error('Task not found');
+    const patch = { ...taskTransition(t, to, this.session.uid, note), ...this.stamp() };
+    await this.store.update(`${this.tp}/tasks/${id}`, patch);
+    await this.server.audit({ action: `task.${to}`, entity: 'task', entity_id: id, before: { status: t.status }, after: patch, reason: note });
+  }
+  async addEvidence(id: string, note: string): Promise<void> {
+    const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
+    if (!t) throw new Error('Task not found');
+    if (t.assignee_uid !== this.session.uid) throw new Error('Only the assignee adds evidence.');
+    if (note.trim().length < 3) throw new ValidationError({ evidence: 'tasks.errors.evidenceRequired' });
+    const evidence = [...t.evidence, { attachment_id: null, note: note.trim(), added_by: this.session.uid, added_at: this.clock() }];
+    await this.store.update(`${this.tp}/tasks/${id}`, { evidence, ...this.stamp() });
+    await this.server.audit({ action: 'task.evidence', entity: 'task', entity_id: id, after: { note } });
+  }
+  async toggleChecklist(id: string, index: number): Promise<void> {
+    const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
+    if (!t) throw new Error('Task not found');
+    const checklist = t.checklist.map((c, i) => (i === index ? { ...c, done: !c.done } : c));
+    await this.store.update(`${this.tp}/tasks/${id}`, { checklist, ...this.stamp() });
+  }
+
+  // ---------- catalog, pricebooks, tariffs ----------
+  listCatalog(): Promise<CatalogDoc[]> { return this.store.list<CatalogDoc>(`${this.tp}/catalog`); }
+  async saveCatalog(items: CatalogDoc[]): Promise<void> {
+    if (!['engineer', 'cfo', 'admin'].includes(this.session.role)) throw new Error('Only engineers, CFO or admins manage the catalog.');
+    for (const it of items) await this.store.set(`${this.tp}/catalog/${it.sku}`, it);
+    await this.server.audit({ action: 'catalog.import', entity: 'catalog', entity_id: items.map((i) => i.sku).join(','), after: { count: items.length } });
+  }
+  listPricebooks(): Promise<PricebookDoc[]> { return this.store.list<PricebookDoc>(`${this.tp}/pricebooks`); }
+  async savePricebookDraft(pb: Pricebook): Promise<void> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin manages pricebooks.');
+    const docId = `${pb.id}@${pb.version}`;
+    const existing = await this.store.get<PricebookDoc>(`${this.tp}/pricebooks/${docId}`);
+    if (existing && existing.status !== 'draft') throw new Error('An approved or retired pricebook version cannot be changed. Import a new version.');
+    await this.store.set(`${this.tp}/pricebooks/${docId}`, { ...pb, status: 'draft', approvedBy: null, approvalTimestamp: null, ...this.meta() });
+    await this.server.audit({ action: 'pricebook.draft', entity: 'pricebook', entity_id: docId, after: { items: pb.items.length } });
+  }
+  async approvePricebook(docId: string): Promise<void> {
+    if (this.session.role !== 'cfo') throw new Error('Only the CFO approves pricebooks.');
+    const patch = { status: 'approved', approvedBy: this.session.uid, approvalTimestamp: this.clock(), ...this.stamp() };
+    await this.store.update(`${this.tp}/pricebooks/${docId}`, patch);
+    await this.server.audit({ action: 'pricebook.approve', entity: 'pricebook', entity_id: docId, after: patch });
+  }
+  async retirePricebook(docId: string): Promise<void> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin retires pricebooks.');
+    await this.store.update(`${this.tp}/pricebooks/${docId}`, { status: 'retired', ...this.stamp() });
+    await this.server.audit({ action: 'pricebook.retire', entity: 'pricebook', entity_id: docId });
+  }
+  listTariffs(): Promise<TariffDoc[]> { return this.store.list<TariffDoc>(`${this.tp}/tariffs`); }
+
+  // ---------- audit ----------
+  async listAudit(): Promise<AuditEvent[]> {
+    if (!['manager', 'admin'].includes(this.session.role)) return [];
+    return (await this.store.list<AuditEvent>(`${this.tp}/audit_events`)).sort((a, b) => b.at.localeCompare(a.at));
+  }
+}
+
+/** Client-side preview of the three options (same engine as the server; nothing is issued or stored). */
+export async function previewOptions(service: SalesService, survey: Survey, finance: FinanceAssumptions = DEFAULT_FINANCE) {
+  return prepareEngine(service.store, service.session.tenantId, survey, localDate(new Date()), finance, DEFAULT_TEMPS, null);
+}

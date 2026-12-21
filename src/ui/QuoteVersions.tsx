@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { t } from '../i18n';
+import { useApp } from './AppContext';
+import { useAsync } from './useAsync';
+import { ErrorBox } from './components';
+import { fmtDateTime, vnd } from './format';
+import { verifyQuote } from '../domain/quote';
+import { downloadQuotePdf } from './pdfDownload';
+
+export function QuoteVersions({ leadId, refreshKey = 0 }: { leadId: string; refreshKey?: number }) {
+  const { service, session } = useApp();
+  const { data, error } = useAsync(() => service.listQuoteVersions(leadId), [service, leadId, refreshKey]);
+  const [verified, setVerified] = useState<Record<number, boolean>>({});
+  const [err, setErr] = useState<unknown>(null);
+  const internalAllowed = ['cfo', 'manager', 'admin'].includes(session.role);
+  if (error) return <ErrorBox error={error} />;
+  if (!data?.length) return <p className="muted">{t('app.none')}</p>;
+  return (
+    <>
+      <ErrorBox error={err} />
+      <ul className="list">
+        {data.map((q) => {
+          const s = q.snapshot;
+          const bal = s.options.find((o) => o.tier === 'balanced')?.design;
+          return (
+            <li key={s.version}>
+              <strong>{s.report_id}</strong> {s.demo && <span className="badge demo">{t('quote.demo')}</span>}{' '}
+              <span className="badge">{t('quote.approval')}: {s.approval_status.replace(/_/g, ' ')}</span>
+              <div className="muted">{fmtDateTime(s.issued_at)} · {s.issued_by_name} · valid until {s.valid_until_local_date} · pricebook {s.pricebook.id} v{s.pricebook.version} · engine {s.engine_version}</div>
+              {bal && <div className="muted">Balanced: {bal.dcKwp} kWp · {vnd(bal.capex.totalVnd)}</div>}
+              <div className="muted" style={{ wordBreak: 'break-all' }}>SHA-256 {q.content_hash}</div>
+              <div className="actions">
+                <button onClick={() => downloadQuotePdf(q, 'customer').catch(setErr)}>{t('quote.download')}</button>
+                {internalAllowed && <button onClick={() => downloadQuotePdf(q, 'internal').catch(setErr)}>{t('quote.downloadInternal')}</button>}
+                <button onClick={() => verifyQuote(q).then((ok) => setVerified((v) => ({ ...v, [s.version]: ok })), setErr)}>{t('quote.verify')}</button>
+                {s.version in verified && <span className={`badge ${verified[s.version] ? 'ok' : 'err'}`} role="status">{verified[s.version] ? t('quote.verified') : t('quote.tampered')}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}

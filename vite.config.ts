@@ -27,6 +27,7 @@ export default defineConfig({
       },
     }),
   ],
+  build: { chunkSizeWarningLimit: 1300 },
   test: {
     globals: true,
     projects: [

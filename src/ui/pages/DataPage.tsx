@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { t } from '../../i18n';
+import { useApp } from '../AppContext';
+import { useAsync } from '../useAsync';
+import { ErrorBox } from '../components';
+import { CsvImport } from '../CsvImport';
+import { CATALOG_FIELDS, PRICEBOOK_FIELDS, importCatalog, importPricebook } from '../../domain/csv';
+import type { CatalogDoc } from '../../domain/server';
+
+export function DataPage() {
+  const { service, session } = useApp();
+  const catalog = useAsync(() => service.listCatalog(), [service]);
+  const pbs = useAsync(() => service.listPricebooks(), [service]);
+  const tariffs = useAsync(() => service.listTariffs(), [service]);
+  const [err, setErr] = useState<unknown>(null);
+  const run = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); pbs.reload(); catalog.reload(); } catch (e) { setErr(e); } };
+  const canCatalog = ['engineer', 'cfo', 'admin'].includes(session.role);
+  const canPrice = ['cfo', 'admin'].includes(session.role);
+  return (
+    <>
+      <h1>{t('data.title')}</h1>
+      <div className="alert warn">{t('data.blocked')}</div>
+      <ErrorBox error={err} />
+      <section className="card">
+        <h2>{t('data.catalog')}</h2>
+        <div className="table-wrap"><table>
+          <thead><tr><th>SKU</th><th>Category</th><th>Model</th><th>Datasheet</th><th>Status</th></tr></thead>
+          <tbody>{(catalog.data ?? []).map((c) => <tr key={c.sku}><td>{c.sku}</td><td>{c.category}</td><td>{c.spec ? `${c.spec.brand} ${c.spec.model}` : '—'}</td><td>{c.spec ? `${c.spec.version}${c.spec.demo ? ' (DEMO)' : ''}` : '—'}</td><td>{c.approved ? 'approved' : 'draft'}</td></tr>)}</tbody>
+        </table></div>
+        {canCatalog && (
+          <CsvImport label={t('data.importCatalog')} fields={CATALOG_FIELDS} showDemoFlag onImport={async (rows, mapping, demo) => {
+            const r = importCatalog(rows, mapping, { demo });
+            if (r.errors.length) return r.errors;
+            const now = new Date().toISOString();
+            const extra = rows.slice(1).map((row) => ({ sku: row[mapping.sku ?? -1] ?? '', category: (row[mapping.category ?? -1] ?? '').toLowerCase() })).filter((x) => ['mounting', 'bos', 'accessory'].includes(x.category));
+            const docs: CatalogDoc[] = [
+              ...r.items.map((s) => ({ tenant_id: session.tenantId, sku: s.sku, category: s.category, spec: s, approved: session.role === 'engineer', approved_by: session.role === 'engineer' ? session.uid : null, approved_at: session.role === 'engineer' ? now : null })),
+              ...extra.map((x) => ({ tenant_id: session.tenantId, sku: x.sku, category: x.category, spec: null, approved: session.role === 'engineer', approved_by: session.role === 'engineer' ? session.uid : null, approved_at: session.role === 'engineer' ? now : null })),
+            ];
+            await run(() => service.saveCatalog(docs));
+            return [];
+          }} />
+        )}
+      </section>
+      <section className="card">
+        <h2>{t('data.pricebooks')}</h2>
+        <ul className="list">
+          {(pbs.data ?? []).map((p) => {
+            const docId = `${p.id}@${p.version}`;
+            return (
+              <li key={docId}>
+                <strong>{p.id} v{p.version}</strong> <span className={`badge ${p.status === 'approved' ? 'ok' : p.status === 'retired' ? '' : 'warn'}`}>{p.status}</span> {p.demo && <span className="badge demo">DEMO</span>}
+                <div className="muted">{p.validFrom} → {p.validTo} · {p.items.length} items · {p.sourceDocument}{p.approvedBy ? ` · approved by ${p.approvedBy}` : ''}</div>
+                <div className="actions">
+                  {session.role === 'cfo' && p.status === 'draft' && <button className="primary" onClick={() => run(() => service.approvePricebook(docId))}>{t('data.approve')}</button>}
+                  {canPrice && p.status === 'approved' && <button onClick={() => run(() => service.retirePricebook(docId))}>{t('data.retire')}</button>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {canPrice && (
+          <CsvImport label={t('data.importPricebook')} fields={PRICEBOOK_FIELDS} showDemoFlag onImport={async (rows, mapping, demo) => {
+            const r = importPricebook(rows, mapping, { demo });
+            if (r.errors.length || !r.pricebook) return r.errors;
+            await run(() => service.savePricebookDraft(r.pricebook!));
+            return [];
+          }} />
+        )}
+      </section>
+      <section className="card">
+        <h2>{t('data.tariffs')}</h2>
+        <ul className="list">{(tariffs.data ?? []).map((x) => <li key={x.id}><strong>{x.tariff.id}</strong> v{x.tariff.version} · {x.tariff.kind} · {x.tariff.customerCategory} {x.tariff.demo && <span className="badge demo">DEMO</span>}<div className="muted">{x.tariff.sourceDocument}</div></li>)}</ul>
+      </section>
+    </>
+  );
+}
