@@ -21,7 +21,7 @@ const has = (what) => {
   if (what === 'java') {
     const r = spawnSync('java', ['-version'], { encoding: 'utf8' });
     const m = /version "(\d+)/.exec(`${r.stderr}${r.stdout}`);
-    return m && Number(m[1]) >= 21 ? true : `Java 21+ not found (firebase-tools needs a JDK; current: ${m ? m[1] : 'none'})`;
+    return m && Number(m[1]) >= 25 ? true : `JDK 25+ not found on PATH (firebase-tools requires it; current: ${m ? m[1] : 'none'})`;
   }
   if (what === 'browser') {
     const dir = process.env.PLAYWRIGHT_BROWSERS_PATH || `${process.env.HOME}/.cache/ms-playwright`;
@@ -35,7 +35,7 @@ for (const g of gates) {
   const ok = g.needs ? has(g.needs) : true;
   if (ok !== true) { rows.push({ ...g, status: 'NOT_RUN', detail: ok, ms: 0 }); console.log(`NOT_RUN  ${g.name}: ${ok}`); continue; }
   const t = Date.now();
-  const r = spawnSync('bash', ['-lc', g.cmd], { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('bash', ['-c', g.cmd], { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024 });
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').filter((l) => l.trim() && !/EAFNOSUPPORT|not ::1|consider switching|MOTD|agent-proxy|firebaseio|README|^If a host/.test(l));
   const status = r.status === 0 ? 'PASS' : 'FAIL';
   const summary = out.filter((l) => /Tests\s+\d|Test Files|passed|failed|PASS|FAIL|error|✓ built|precache|vulnerabilit/i.test(l)).slice(-6);
