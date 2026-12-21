@@ -143,4 +143,54 @@ describe('DEMO app flows (jsdom)', () => {
     await user.click(screen.getByRole('button', { name: 'In 3 days' }));
     await waitFor(() => expect(screen.getAllByText(/Due \d{4}-\d{2}-\d{2}/).length).toBeGreaterThan(0));
   }, 30_000);
+
+  it('manager: sample pipeline → KPI dashboard, per-rep table, kanban with search, simulated channel outbox', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Manager/);
+    await user.click(await screen.findByRole('link', { name: 'Dashboard' }));
+    await user.click(await screen.findByRole('button', { name: 'Load sample pipeline' }));
+    expect(await screen.findByText('1 won · 1 lost', {}, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText('By sales rep')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Pipeline' }));
+    const won = await screen.findByRole('region', { name: 'Won' });
+    expect(within(won).getByText(/Phạm Thu Trang/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Search/), 'khoa');
+    await waitFor(() => expect(screen.queryByText(/Nguyễn Thị Hoa/)).not.toBeInTheDocument());
+    expect(screen.getByText(/Trần Minh Khoa/)).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Audit log' }));
+    expect(await screen.findByText('Channel outbox (Telegram / Zalo)')).toBeInTheDocument();
+    expect((await screen.findAllByText(/SIMULATED-telegram-project-chat/)).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Deliver pending now' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/Sent \d+/);
+  }, 30000);
+
+  it('internal collaboration: assign a task, comment with @mention, hand over, inbox shows it', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Manager/);
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }));
+    const form = (await screen.findByRole('heading', { name: 'New task' })).closest('form')!;
+    await user.type(within(form).getByLabelText(/^Title/), 'Check inverter room');
+    await user.selectOptions(within(form).getByLabelText('Assignee'), 'demo-sales-1');
+    await user.type(within(form).getByLabelText(/^Due date/), '2026-12-30');
+    await user.click(within(form).getByRole('button', { name: 'New task' }));
+    expect(await screen.findByText('Check inverter room')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signInAs(user, /Demo Sales An/);
+    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    expect(await screen.findByText(/Task assigned to you: “Check inverter room”/)).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Tasks' }));
+    await user.click(await screen.findByText(/Comments and hand-over/));
+    await user.type(screen.getByLabelText(/^Comment/), 'Need access key, @Demo Manager');
+    await user.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText('Need access key, @Demo Manager')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Hand over to'), 'demo-engineer');
+    await user.type(screen.getByLabelText('Hand-over note'), 'Engineer must check wiring');
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
+    await waitFor(() => expect(screen.queryByText('Check inverter room')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signInAs(user, /Demo Manager/);
+    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    expect(await screen.findByText(/You were mentioned on task “Check inverter room”/)).toBeInTheDocument();
+    expect(screen.getByText(/Task handed over: “Check inverter room”/)).toBeInTheDocument();
+  }, 30000);
 });

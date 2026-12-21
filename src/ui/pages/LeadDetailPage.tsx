@@ -19,7 +19,8 @@ export function LeadDetailPage() {
   const [to, setTo] = useState<LeadStatus | ''>('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const [kind, setKind] = useState<'note' | 'call' | 'visit'>('note');
+  const [kind, setKind] = useState<'note' | 'call' | 'visit' | 'meeting' | 'message' | 'file'>('note');
+  const [task, setTask] = useState({ title: '', assignee: '', due: '' });
   const [method, setMethod] = useState<Consent['method']>('verbal_recorded');
   const [owner, setOwner] = useState('');
   const [err, setErr] = useState<unknown>(null);
@@ -95,13 +96,28 @@ export function LeadDetailPage() {
       <div className="card">
         <h2>{t('lead.activities')}</h2>
         <div className="row">
-          <Select label={t('lead.addNote')} value={kind} onChange={setKind} options={(['note', 'call', 'visit'] as const).map((k) => ({ value: k, label: t(`lead.activityKind.${k}`) }))} />
-          <TextInput label={t('leads.notes')} value={note} onChange={setNote} />
-          <button disabled={note.trim().length < 2} onClick={() => run(async () => { await service.addActivity(l.id, kind, note.trim(), true); setNote(''); })}>{t('app.add')}</button>
+          <Select label={t('lead.addNote')} value={kind} onChange={setKind} options={(['note', 'call', 'visit', 'meeting', 'message', 'file'] as const).map((k) => ({ value: k, label: t(`lead.activityKind.${k}`) }))} />
+          <TextInput label={t('leads.notes')} hint={t('tasks.mentionHint')} value={note} onChange={setNote} />
+          <button disabled={note.trim().length < 2} onClick={() => run(async () => { await service.addActivity(l.id, kind, note.trim(), true, { resolveMentions: true }); setNote(''); })}>{t('app.add')}</button>
         </div>
-        <ul className="list">
-          {(acts.data ?? []).map((a) => <li key={a.id}><span className="muted">{fmtDateTime(a.occurred_at)}</span> · {a.summary}</li>)}
-        </ul>
+        <ol className="list timeline">
+          {(acts.data ?? []).map((a) => (
+            <li key={a.id}>
+              <span className="badge">{t(`lead.activityKind.${a.kind}`)}</span> <span className="muted">{fmtDateTime(a.occurred_at)} · {members.data?.find((m) => m.uid === a.created_by)?.display_name ?? a.created_by}</span>
+              <div>{a.summary}</div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="card">
+        <h2>{t('lead.newTask')}</h2>
+        <div className="row">
+          <TextInput label={t('tasks.taskTitle')} value={task.title} onChange={(v) => setTask({ ...task, title: v })} />
+          <Select label={t('tasks.assignee')} value={task.assignee || session.uid} onChange={(v) => setTask({ ...task, assignee: v })} options={(members.data ?? []).filter((m) => m.active).map((m) => ({ value: m.uid, label: `${m.display_name} (${t(`role.${m.role}`)})` }))} />
+          <TextInput label={t('tasks.due')} type="date" value={task.due} onChange={(v) => setTask({ ...task, due: v })} />
+          <button disabled={task.title.trim().length < 3 || !task.due} onClick={() => run(async () => { await service.createTask({ title: task.title, assignee_uid: task.assignee || session.uid, due_local_date: task.due, priority: 'normal', lead_id: l.id, checklist: [] }); setTask({ title: '', assignee: '', due: '' }); })}>{t('tasks.new')}</button>
+        </div>
       </div>
     </>
   );

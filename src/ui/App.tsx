@@ -12,6 +12,9 @@ import { LeadDetailPage } from './pages/LeadDetailPage';
 import { SurveyWizard } from './pages/SurveyWizard';
 import { FollowupsPage } from './pages/FollowupsPage';
 import { TasksPage } from './pages/TasksPage';
+import { InboxPage } from './pages/InboxPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { PipelinePage } from './pages/PipelinePage';
 import { DataPage } from './pages/DataPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
@@ -78,6 +81,9 @@ function Shell({ ctx }: { ctx: AppCtx }) {
         <header className="topbar">
           <span className="brand">{t('app.name')}</span>
           <nav aria-label="Main">
+            <NavLink to="/inbox">{t('nav.inbox')}</NavLink>
+            <NavLink to="/dashboard">{t('nav.dashboard')}</NavLink>
+            <NavLink to="/pipeline">{t('nav.pipeline')}</NavLink>
             <NavLink to="/leads">{t('nav.leads')}</NavLink>
             <NavLink to="/followups">{t('nav.followups')}</NavLink>
             <NavLink to="/tasks">{t('nav.tasks')}</NavLink>
@@ -96,6 +102,9 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="/leads/:id" element={<LeadDetailPage />} />
             <Route path="/leads/:id/survey" element={<SurveyWizard />} />
             <Route path="/followups" element={<FollowupsPage />} />
+            <Route path="/inbox" element={<InboxPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/pipeline" element={<PipelinePage />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/data" element={<DataPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />

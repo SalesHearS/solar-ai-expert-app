@@ -71,3 +71,24 @@ test('closed-lead rules and role-based navigation', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Audit log' })).toBeVisible();
   await noHorizontalOverflow(page);
 });
+
+test('manager CRM: sample pipeline, dashboard, kanban, inbox and outbox fit the screen', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Demo Manager/ }).click();
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('button', { name: 'Load sample pipeline' }).click();
+  await expect(page.getByText('1 won · 1 lost')).toBeVisible({ timeout: 30000 });
+  await noHorizontalOverflow(page);
+  expect(await smallTapTargets(page)).toEqual([]);
+  await page.getByRole('link', { name: 'Pipeline' }).click();
+  await expect(page.getByRole('region', { name: 'Negotiating' })).toContainText('Trần Minh Khoa');
+  await noHorizontalOverflow(page);
+  expect(await smallTapTargets(page)).toEqual([]);
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page.getByRole('heading', { name: 'Tasks assigned to me' })).toBeVisible();
+  await noHorizontalOverflow(page);
+  await page.getByRole('link', { name: 'Audit log' }).click();
+  await expect(page.getByText('Channel outbox (Telegram / Zalo)')).toBeVisible();
+  await page.getByRole('button', { name: 'Deliver pending now' }).click();
+  await expect(page.getByRole('status')).toContainText('Sent');
+});

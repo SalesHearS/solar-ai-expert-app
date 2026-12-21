@@ -73,3 +73,16 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 table.sens { border-collapse: collapse; font-size: 0.8rem; width: 100%; }
 table.sens th, table.sens td { border-bottom: 1px solid var(--line); padding: 4px; text-align: right; }
 table.sens th:first-child, table.sens td:first-child { text-align: left; }
+.board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
+.board .column { flex: 0 0 min(86vw, 280px); scroll-snap-align: start; margin-bottom: 0; }
+.board .column h2 { font-size: 0.95rem; margin-top: 0; }
+.lead-card { display: flex; flex-direction: column; gap: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 900px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tile { display: flex; flex-direction: column; gap: 2px; margin-bottom: 0; }
+.tile strong { font-size: 1.15rem; }
+.tile.warn { border-color: #ffc107; background: #fffbea; }
+.bar { height: 4px; background: var(--green-2); border-radius: 2px; margin-top: 3px; }
+.scroll-x { overflow-x: auto; }
+.comments { border-left: 3px solid var(--line); padding-left: 8px; margin: 6px 0; }
+.comments li { padding: 4px 0; border: 0; }

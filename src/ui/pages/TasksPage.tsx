@@ -7,6 +7,8 @@ import { fmtDateTime } from '../format';
 import { ValidationError } from '../../data/service';
 import { localDate } from '../../engine/time';
 import type { Task } from '../../domain/types';
+import { Link } from 'react-router-dom';
+import { TaskThread } from '../TaskThread';
 
 export function TasksPage() {
   const { service, session } = useApp();
@@ -17,21 +19,24 @@ export function TasksPage() {
   const [err, setErr] = useState<unknown>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const today = localDate(new Date());
+  const [view, setView] = useState<'all' | 'mine' | 'created' | 'overdue'>('all');
+  const shown = (tasks.data ?? []).filter((tk) => view === 'all' || (view === 'mine' && tk.assignee_uid === session.uid) || (view === 'created' && tk.creator_uid === session.uid) || (view === 'overdue' && ['open', 'in_progress', 'rejected'].includes(tk.status) && tk.due_local_date < today));
   const nameOf = (uid: string) => members.data?.find((m) => m.uid === uid)?.display_name ?? uid;
   const run = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); tasks.reload(); } catch (e) { setErr(e); } };
   return (
     <>
       <h1>{t('tasks.title')}</h1>
       <ErrorBox error={tasks.error ?? err} />
+      <div className="row"><Select label={t('tasks.view')} value={view} onChange={setView} options={(['all', 'mine', 'created', 'overdue'] as const).map((v) => ({ value: v, label: t(`tasks.view.${v}`) }))} /></div>
       <ul className="list card">
-        {(tasks.data ?? []).map((tk) => {
+        {shown.map((tk) => {
           const mine = tk.assignee_uid === session.uid;
           const creator = tk.creator_uid === session.uid || ['manager', 'admin'].includes(session.role);
           return (
             <li key={tk.id}>
               <strong>{tk.title}</strong> <span className="badge">{t(`tasks.status.${tk.status}`)}</span> <span className="badge">{t(`tasks.priority.${tk.priority}`)}</span>
               {['open', 'in_progress', 'rejected'].includes(tk.status) && tk.due_local_date < today && <span className="badge err">{t('tasks.overdue')}</span>}
-              <div className="muted">{t('tasks.due')}: {tk.due_local_date} · {t('tasks.assignee')}: {nameOf(tk.assignee_uid)} · by {nameOf(tk.creator_uid)}</div>
+              <div className="muted">{t('tasks.due')}: {tk.due_local_date} · {t('tasks.assignee')}: {nameOf(tk.assignee_uid)} · by {nameOf(tk.creator_uid)}{tk.lead_id && <> · <Link to={`/leads/${tk.lead_id}`}>{t('inbox.openLead')}</Link></>}</div>
               {tk.checklist.map((c, i) => (
                 <label key={i} className="check"><input type="checkbox" checked={c.done} disabled={!mine || !['in_progress', 'rejected'].includes(tk.status)} onChange={() => run(() => service.toggleChecklist(tk.id, i))} /> {c.text}</label>
               ))}
@@ -46,10 +51,11 @@ export function TasksPage() {
                 {creator && !mine && tk.status === 'submitted' && <button className="primary" onClick={() => run(() => service.moveTask(tk.id, 'accepted', notes[tk.id] || 'Accepted'))}>{t('tasks.accept')}</button>}
                 {creator && !mine && tk.status === 'submitted' && <button className="danger" onClick={() => run(() => service.moveTask(tk.id, 'rejected', notes[tk.id] ?? ''))}>{t('tasks.reject')}</button>}
               </div>
+              <TaskThread task={tk} members={members.data ?? []} onChange={tasks.reload} />
             </li>
           );
         })}
-        {tasks.data && tasks.data.length === 0 && <li className="muted">{t('app.none')}</li>}
+        {tasks.data && shown.length === 0 && <li className="muted">{t('app.none')}</li>}
       </ul>
       <form className="card" onSubmit={(e) => { e.preventDefault(); setErrors({}); void run(async () => { try { await service.createTask({ title: f.title, assignee_uid: f.assignee_uid || session.uid, due_local_date: f.due_local_date, priority: f.priority, lead_id: null, checklist: f.checklist.split('\n') }); setF({ ...f, title: '', checklist: '' }); } catch (x) { if (x instanceof ValidationError) setErrors(x.fieldErrors); else throw x; } }); }}>
         <h2>{t('tasks.new')}</h2>

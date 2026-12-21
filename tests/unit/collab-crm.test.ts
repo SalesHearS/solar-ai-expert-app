@@ -176,3 +176,26 @@ describe('pipeline, filters and KPIs', () => {
     expect(b).toEqual({ overdue: ['2026-12-21'], today: ['2026-12-22'], next7: ['2026-12-25'], later: ['2027-02-01'] });
   });
 });
+
+describe('DEMO sample pipeline', () => {
+  it('creates sample leads in every stage with real issued quotes, once, and simulated channel messages', async () => {
+    const { store, clock, mgr } = await world();
+    const { seedSamplePipeline } = await import('../../src/data/demoSeed');
+    expect(await seedSamplePipeline(store, clock.now)).toBe(8);
+    expect(await seedSamplePipeline(store, clock.now)).toBe(0);
+    const d = await mgr.crmData();
+    const kp = computeKpis(d.leads, d.quotes, d.followups, d.tasks, clock.now());
+    expect(kp.leads).toBe(8);
+    expect(kp.quotedLeads).toBe(3);
+    expect(kp.quotedValueVnd).toBeGreaterThan(0);
+    expect(kp.won).toBe(1);
+    expect(kp.lost).toBe(1);
+    expect(d.leads.every((l) => l.customer_name.endsWith('(sample)'))).toBe(true);
+    const out = await mgr.listOutbox();
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.every((m) => m.simulated && m.destination.startsWith('SIMULATED-'))).toBe(true);
+    const r = await mgr.dispatchOutbox();
+    expect(r.sent).toBe(out.length);
+    expect((await mgr.listOutbox()).every((m) => m.status === 'sent')).toBe(true);
+  });
+});
