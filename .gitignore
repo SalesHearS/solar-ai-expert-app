@@ -10,9 +10,11 @@ test-results/
 .env
 .env.*
 !.env.example
+!functions/.env.demo-solar-ai-expert
 .firebase/
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*
 service-account*.json
 *.pem
+.drill/

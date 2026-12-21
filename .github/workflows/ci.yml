@@ -32,10 +32,12 @@ jobs:
         run: npx vitest run --coverage
       - name: Firestore security rules (emulator)
         run: npm run test:rules
+      - name: Cloud Functions in emulator (callables + triggers)
+        run: npm run test:functions
+      - name: Backup/restore drill (emulator export → import → hash verification)
+        run: npm run drill:restore
       - name: Build
         run: npm run build
-      - name: Cloud Functions build
-        run: npm --prefix functions run build
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
       - name: E2E (360x800 and 1440x900)
