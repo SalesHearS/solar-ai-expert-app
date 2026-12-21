@@ -1,0 +1,118 @@
+/** CRM domain types (stored in Firestore under tenants/{tenantId}/...). */
+export const ROLES = ['sales', 'engineer', 'cfo', 'manager', 'admin'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const LEAD_STATUSES = ['new', 'qualified', 'surveyed', 'quoted', 'negotiating', 'won', 'lost', 'disqualified'] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+/** Common fields on every business record (03_DATA_SECURITY). */
+export interface RecordMeta {
+  id: string;
+  tenant_id: string;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  schema_version: number;
+}
+
+export interface Member { uid: string; tenant_id: string; email: string; display_name: string; role: Role; active: boolean }
+
+export interface Consent {
+  given: boolean;
+  /** What the customer agreed to, in the exact wording shown. */
+  purpose_text: string;
+  method: 'verbal_recorded' | 'written' | 'electronic';
+  recorded_at: string;
+  recorded_by: string;
+}
+
+export interface Lead extends RecordMeta {
+  status: LeadStatus;
+  customer_name: string;
+  phone: string;
+  phone_normalized: string;
+  email: string;
+  email_normalized: string;
+  address: string;
+  address_normalized: string;
+  contact_person: string;
+  lead_source: string;
+  owner_uid: string;
+  assignee_uids: string[];
+  notes: string;
+  consent: Consent | null;
+  disqualification_reason: string | null;
+  lost_reason: string | null;
+  /** Possible duplicates shown to the user at creation; never auto-merged. */
+  duplicate_warnings: Array<{ lead_id: string; score: number; reasons: string[] }>;
+}
+
+export type ActivityKind = 'created' | 'status_changed' | 'note' | 'call' | 'visit' | 'survey_saved' | 'quote_issued' | 'followup_done' | 'task';
+
+export interface Activity extends RecordMeta {
+  lead_id: string;
+  kind: ActivityKind;
+  summary: string;
+  occurred_at: string;
+  /** Activities that restart the routine follow-up clock. */
+  eligible_for_followup: boolean;
+}
+
+export type FollowupStatus = 'scheduled' | 'done' | 'cancelled' | 'suppressed';
+
+export interface Followup extends RecordMeta {
+  lead_id: string;
+  owner_uid: string;
+  status: FollowupStatus;
+  kind: 'routine' | 'custom';
+  offset_days: 3 | 7 | 15 | 30 | null;
+  due_local_date: string; // YYYY-MM-DD in Asia/Ho_Chi_Minh
+  due_at: string; // UTC instant of due_local_date at the reminder hour
+  base_activity_id: string | null;
+  snoozed_from: string | null;
+  note: string;
+}
+
+export interface NotificationRecord { id: string; tenant_id: string; idempotency_key: string; followup_id: string; recipient_uid: string; created_at: string; channel: 'in_app' }
+
+export type TaskStatus = 'open' | 'in_progress' | 'submitted' | 'accepted' | 'rejected' | 'cancelled';
+export interface Task extends RecordMeta {
+  lead_id: string | null;
+  title: string;
+  creator_uid: string;
+  assignee_uid: string;
+  due_local_date: string;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  status: TaskStatus;
+  checklist: Array<{ text: string; done: boolean }>;
+  evidence: Array<{ attachment_id: string | null; note: string; added_by: string; added_at: string }>;
+  acceptance_note: string | null;
+  escalated: boolean;
+}
+
+export interface AuditEvent {
+  id: string;
+  tenant_id: string;
+  at: string;
+  actor_uid: string;
+  action: string;
+  entity: string;
+  entity_id: string;
+  before: unknown;
+  after: unknown;
+  request_id: string;
+  reason: string | null;
+}
+
+export interface Attachment extends RecordMeta {
+  lead_id: string;
+  kind: 'roof_photo' | 'meter_photo' | 'switchboard_photo' | 'bill' | 'evidence' | 'other';
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  storage_path: string | null;
+  /** Local-only DEMO storage key; never synced. */
+  local_key: string | null;
+}

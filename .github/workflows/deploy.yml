@@ -1,0 +1,48 @@
+name: Deploy
+# Manual deploys only. Staging first; production requires the protected "production" environment
+# (configure required reviewers in GitHub → Settings → Environments). Never runs on forks.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Firebase alias to deploy (staging or production)
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npx vitest run
+      - name: Build web app for ${{ inputs.target }}
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
+        run: npm run build
+      - name: Build functions
+        run: npm --prefix functions ci && npm --prefix functions run build
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Deploy rules, indexes and hosting (functions only when billing is enabled)
+        env:
+          DEPLOY_FUNCTIONS: ${{ vars.DEPLOY_FUNCTIONS }}
+        run: |
+          ONLY="firestore:rules,firestore:indexes,hosting"
+          if [ "$DEPLOY_FUNCTIONS" = "true" ]; then ONLY="$ONLY,functions"; fi
+          npx firebase-tools deploy --project "${{ inputs.target }}" --only "$ONLY" --non-interactive

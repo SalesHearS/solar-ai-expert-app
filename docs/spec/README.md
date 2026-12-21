@@ -1,0 +1,1 @@
+All authored project documentation in this package is English. The former Vietnamese-only prototype is intentionally excluded. Use the specifications to generate an English-first application. The source package remains separately available.
