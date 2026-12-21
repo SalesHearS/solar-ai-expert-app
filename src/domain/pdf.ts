@@ -5,6 +5,8 @@
 import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { QuoteVersion } from './quote';
+import type { RoofPlaneInput } from '../engine/roof';
+import type { Rect } from '../engine/geometry';
 
 export interface PdfFonts { regular: Uint8Array; bold: Uint8Array }
 export type PdfEdition = 'customer' | 'internal';
@@ -65,6 +67,49 @@ class Writer {
     this.y -= size + 4;
   }
   gap(h = 6) { this.y -= h; }
+  /** Plan view of a roof plane with obstacles and module placements, scaled into a box. */
+  roofLayout(plane: RoofPlaneInput, placements: readonly Rect[]) {
+    const g = plane.geometry;
+    const pts = g.kind === 'rect' ? [{ x: 0, y: 0 }, { x: g.lengthM, y: 0 }, { x: g.lengthM, y: g.widthM }, { x: 0, y: g.widthM }] : g.points;
+    const maxX = Math.max(1, ...pts.map((p) => p.x));
+    const maxY = Math.max(1, ...pts.map((p) => p.y));
+    const boxW = 300;
+    const scale = Math.min(boxW / maxX, 150 / maxY);
+    const h = maxY * scale;
+    this.ensure(h + 18);
+    const x0 = M + 6;
+    const y0 = this.y - h;
+    const P = (x: number, y: number) => ({ x: x0 + x * scale, y: y0 + y * scale });
+    for (let i = 0; i < pts.length; i++) {
+      const a = P(pts[i]!.x, pts[i]!.y);
+      const b = P(pts[(i + 1) % pts.length]!.x, pts[(i + 1) % pts.length]!.y);
+      this.page.drawLine({ start: a, end: b, thickness: 0.8, color: rgb(0.36, 0.4, 0.42) });
+    }
+    const box = (r: Rect, fill: [number, number, number]) => { const o = P(r.x, r.y); this.page.drawRectangle({ x: o.x, y: o.y, width: r.w * scale, height: r.h * scale, color: rgb(...fill), borderColor: rgb(1, 1, 1), borderWidth: 0.3 }); };
+    plane.corridors.forEach((c) => box(c, [1, 0.95, 0.8]));
+    plane.obstacles.forEach((o) => box(o, [0.97, 0.84, 0.85]));
+    placements.forEach((r) => box(r, [0.12, 0.31, 0.47]));
+    this.y = y0 - 4;
+    this.text(`${plane.label}: ${placements.length} modules on ${maxX.toFixed(1)} × ${maxY.toFixed(1)} m (pink = obstacle, cream = walkway). Preliminary layout, not an engineered drawing.`, { size: 7 });
+  }
+  /** Monthly PV (orange) vs load (grey) bars. */
+  monthlyBars(pv: readonly number[], load: readonly number[]) {
+    const H = 70;
+    const W = 360;
+    this.ensure(H + 22);
+    const max = Math.max(1, ...pv, ...load);
+    const bw = W / 12;
+    const base = this.y - H;
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    for (let m = 0; m < 12; m++) {
+      const x = M + 6 + m * bw;
+      this.page.drawRectangle({ x: x + 2, y: base, width: bw / 2 - 2, height: ((load[m] ?? 0) / max) * H, color: rgb(0.68, 0.71, 0.74) });
+      this.page.drawRectangle({ x: x + bw / 2, y: base, width: bw / 2 - 2, height: ((pv[m] ?? 0) / max) * H, color: rgb(0.94, 0.65, 0) });
+      this.page.drawText(names[m]!, { x: x + 4, y: base - 9, size: 6, font: this.font, color: rgb(0.36, 0.4, 0.42) });
+    }
+    this.y = base - 12;
+    this.text(`Monthly PV production (orange) vs load (grey); peak ${Math.round(max).toLocaleString('en-US')} kWh.`, { size: 7 });
+  }
 }
 
 export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: PdfEdition = 'customer'): Promise<Uint8Array> {
@@ -111,6 +156,12 @@ export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: 
     if (!d) { w.text('No design available for this option.'); continue; }
     w.text(`${d.moduleCount} × ${d.module.label} (${d.module.stcWp} Wp) = ${d.dcKwp} kWp DC; ${d.inverter.count} × ${d.inverter.label} (${d.inverter.acKw} kW AC); strings per plane: ${(d.stringPlan ?? []).map((p) => `${p.planeId} ${p.strings} × ${p.modulesPerString} on ${p.mppts} MPPT`).join(', ') || `${d.strings.strings} × ${d.strings.modulesPerString}`} (each roof orientation on its own MPPT).${d.bess ? ` Battery: ${d.bess.units} × ${d.bess.label} (${d.bess.usableKwh} kWh).` : ''}`);
     w.text(`Estimated yield ${kwh(d.energy.annualPvKwh)}/yr; on-site use ${kwh(d.energy.annualSelfKwh)} (${pct(d.energy.selfConsumptionRatio)}, ${d.energy.selfUseState}); exported ${kwh(d.energy.annualExportKwh)} (no export revenue counted)${d.energy.annualCurtailedKwh ? `; curtailed by export limit ${kwh(d.energy.annualCurtailedKwh)}` : ''}.`);
+    const layout = d.layout ?? [];
+    for (const l of layout) {
+      const plane = s.roofPlanes.find((r) => r.id === l.planeId);
+      if (plane) w.roofLayout(plane, l.placements);
+    }
+    w.monthlyBars(d.energy.monthlyPvKwh, s.billing.monthlyKwh);
     if (d.bessDispatch) w.text(`Battery hourly simulation (${d.bessDispatch.state}): ${d.bessDispatch.units} unit(s), ${d.bessDispatch.capacityKwh} kWh, reserve ${d.bessDispatch.reservePct}%; charges ${kwh(d.bessDispatch.annualChargeKwh)}, discharges ${kwh(d.bessDispatch.annualDischargeKwh)} per year (losses ${kwh(d.bessDispatch.lossesKwh)}); battery savings year 1 ${vnd(d.bessDispatch.year1SavingsVnd)}.`);
     w.gap(3);
     w.row(['SKU', 'Item', 'Qty', 'Unit price', 'Amount'], [90, 220, 50, 80, 85], true);
@@ -121,6 +172,11 @@ export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: 
     if (d.capex.discountVnd) w.row(['', 'Approved discount', '', '', `-${vnd(d.capex.discountVnd)}`], [90, 220, 50, 80, 85]);
     w.row(['', 'TOTAL (incl. VAT)', '', '', vnd(d.capex.totalVnd)], [90, 220, 50, 80, 85], true);
     w.text(`Year-1 bill savings ${vnd(d.finance.year1SavingsVnd)}; NPV ${vnd(d.finance.npvVnd)}; IRR ${d.finance.irrPct === null ? `n/a (${d.finance.irrNote ?? ''})` : `${d.finance.irrPct.toFixed(2)}%`}; simple payback ${yrs(d.finance.simplePaybackYears)}; discounted payback ${yrs(d.finance.discountedPaybackYears)}.`);
+    {
+      let cum = -d.capex.totalVnd;
+      const parts = d.finance.cashflowsVnd.map((f, i) => { cum += f; return `Y${i + 1} ${vnd(f)} (cum. ${vnd(cum)})`; });
+      w.text('Net cash flow by year: ' + parts.join('; '), { size: 7 });
+    }
     if (edition === 'internal') {
       w.text(`Internal cost ${vnd(d.internal.costVnd)}; margin ${vnd(d.internal.marginVnd)} (${((d.internal.marginVnd / Math.max(1, d.capex.totalVnd - d.capex.vatVnd)) * 100).toFixed(1)}% of net price).`, { bold: true });
       w.text('Sensitivity (NPV): ' + d.sensitivity.map((r) => `${r.variable} ${r.changePct > 0 ? '+' : ''}${r.changePct}%: ${vnd(r.npvVnd)}`).join('; '), { size: 7 });

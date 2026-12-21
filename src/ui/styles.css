@@ -66,3 +66,10 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
 .thumbs img { width: 80px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.chart { margin: 8px 0; }
+.chart svg { width: 100%; height: auto; max-height: 260px; display: block; }
+.chart figcaption { font-size: 0.8rem; color: var(--muted); }
+.chart .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin: 0 2px 0 6px; }
+table.sens { border-collapse: collapse; font-size: 0.8rem; width: 100%; }
+table.sens th, table.sens td { border-bottom: 1px solid var(--line); padding: 4px; text-align: right; }
+table.sens th:first-child, table.sens td:first-child { text-align: left; }

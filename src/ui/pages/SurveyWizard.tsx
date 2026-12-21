@@ -8,6 +8,7 @@ import { fmtDateTime, vnd } from '../format';
 import { RoofPlaneEditor } from '../RoofPlaneEditor';
 import { FollowupPanel } from '../FollowupPanel';
 import { QuoteVersions } from '../QuoteVersions';
+import { CashflowChart, MonthlyBars, RoofLayoutSvg, SocChart } from '../charts';
 import { previewOptions } from '../../data/service';
 import { emptySurvey, parseMapsUrl, validateSite, validateBill, type BillEntry, type Survey } from '../../domain/survey';
 import { BILL_FIELDS, INTERVAL_FIELDS, importBills, importInterval, parseCsv, suggestMapping, toHourly } from '../../domain/csv';
@@ -250,6 +251,9 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
                   <dt>Strings</dt><dd>{c.stringPlan.planes.map((sp) => `${sp.planeId}: ${sp.strings} × ${sp.modulesPerString} on ${sp.mppts} MPPT`).join('; ')}</dd>
                   {c.bess && <><dt>Battery</dt><dd>{c.bess.units} × {c.bess.spec.sku}</dd></>}
                   <dt>Yield</dt><dd>{Math.round(c.annualPvKwh).toLocaleString('en-US')} kWh/yr</dd>
+                  <dt>{t('survey.options.selfSufficiency')}</dt><dd>{c.selfSufficiencyRatio === null ? 'n/a' : `${Math.round(c.selfSufficiencyRatio * 100)}%`}</dd>
+                  {c.annualCurtailedKwh > 0 && <><dt>{t('survey.options.curtailed')}</dt><dd>{Math.round(c.annualCurtailedKwh).toLocaleString('en-US')} kWh/yr</dd></>}
+                  {c.bessDispatch && <><dt>{t('survey.options.batterySavings')}</dt><dd>{vnd(c.bessDispatch.year1SavingsVnd)} <span className="badge warn">{c.bessDispatch.state}</span></dd></>}
                   <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? 'n/a' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{c.selfUseState}</span>}</dd>
                   <dt>CAPEX</dt><dd>{vnd(c.capex.totalVnd)}</dd>
                   <dt>Year-1 savings</dt><dd>{vnd(c.year1SavingsVnd)}</dd>
@@ -259,6 +263,27 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
                 </dl>
               )}
               <ul>{o.explanation.map((e, i) => <li key={i} className="muted">{e}</li>)}</ul>
+              {c && (
+                <details>
+                  <summary>{t('survey.options.details')}</summary>
+                  {c.layout.map((l) => {
+                    const plane = ctx.input.planes.find((p) => p.id === l.planeId);
+                    return plane ? <RoofLayoutSvg key={l.planeId} plane={plane} placements={l.placements} /> : null;
+                  })}
+                  <MonthlyBars pv={c.monthlyPvKwh} load={ctx.input.load.monthlyKwh} />
+                  <CashflowChart capexVnd={c.capex.totalVnd} flows={c.finance.flows} />
+                  {c.bessDispatch && <SocChart avg={c.bessDispatch.avgSocByHourKwh} capacityKwh={c.bessDispatch.capacityKwh} />}
+                  <table className="sens">
+                    <caption className="muted">{t('survey.options.sensitivity')}</caption>
+                    <thead><tr><th>Change</th><th>-20%</th><th>-10%</th><th>+10%</th><th>+20%</th></tr></thead>
+                    <tbody>
+                      {(['yield', 'electricity_price', 'capex'] as const).map((v) => (
+                        <tr key={v}><td>{v.replace('_', ' ')}</td>{[-20, -10, 10, 20].map((p) => <td key={p}>{vnd(c.sensitivity.find((r) => r.variable === v && r.changePct === p)?.npvVnd ?? 0)}</td>)}</tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              )}
             </article>
           );
         })}

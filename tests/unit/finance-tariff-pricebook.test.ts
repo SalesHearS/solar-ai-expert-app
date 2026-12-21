@@ -34,7 +34,11 @@ describe('finance', () => {
   it('IRR refuses non-unique or undefined roots', () => {
     expect(irr(1000, [100, 100]).irrPct === null || irr(1000, [100, 100]).irrPct! < 0).toBe(true);
     expect(irr(-10, [10, 10]).irrPct).toBeNull(); // no sign change
-    expect(irr(100, [230, -132]).reason).toMatch(/more than once/);
+    expect(irr(100, [230, -132]).reason).toMatch(/more than once/); // two real roots: 10% and 20%
+    // a negative replacement year does not prevent a unique IRR
+    const withRepl = irr(1000, [300, 300, -100, 300, 300, 300]);
+    expect(withRepl.irrPct).not.toBeNull();
+    expect(Math.abs(npv(withRepl.irrPct!, 1000, [300, 300, -100, 300, 300, 300]))).toBeLessThanOrEqual(1);
   });
   it('simple and discounted payback', () => {
     expect(payback(1000, [400, 400, 400])).toBe(2.5);

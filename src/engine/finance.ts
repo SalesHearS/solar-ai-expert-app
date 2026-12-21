@@ -109,8 +109,10 @@ function npvRaw(r: number, capex: number, flows: readonly number[]): number {
 export interface IrrResult { irrPct: number | null; reason: string | null }
 
 /**
- * IRR by bisection with root validation. Returns null with a reason when no unique, validated root exists
- * (e.g. no sign change, or multiple sign changes in the cash-flow series).
+ * IRR with root validation. The cash-flow signs are checked first (no sign change = no IRR). NPV is then
+ * scanned over discount rates from -99 % to 1000 % (geometric grid on 1+r); IRR is reported only when NPV
+ * crosses zero exactly once in that range (e.g. a replacement year with a negative flow is fine as long as
+ * the root is unique). The bracketed root is refined by bisection and re-validated.
  */
 export function irr(capexVnd: number, flows: readonly number[]): IrrResult {
   const series = [-capexVnd, ...flows];
@@ -123,21 +125,32 @@ export function irr(capexVnd: number, flows: readonly number[]): IrrResult {
     prev = s;
   }
   if (signChanges === 0) return { irrPct: null, reason: 'Cash flows never change sign; IRR is undefined.' };
-  if (signChanges > 1) return { irrPct: null, reason: 'Cash flows change sign more than once; IRR may not be unique and is not reported.' };
-  let lo = -0.99;
-  let hi = 10;
+  const N = 4000;
+  const rateAt = (k: number) => 0.01 * 1100 ** (k / N) - 1;
+  const brackets: Array<[number, number]> = [];
+  let rPrev = rateAt(0);
+  let fPrev = npvRaw(rPrev, capexVnd, flows);
+  for (let k = 1; k <= N; k++) {
+    const r = rateAt(k);
+    const f = npvRaw(r, capexVnd, flows);
+    if (f === 0 || Math.sign(f) !== Math.sign(fPrev)) brackets.push([rPrev, r]);
+    rPrev = r;
+    fPrev = f;
+  }
+  if (brackets.length === 0) return { irrPct: null, reason: 'No IRR in the range -99%…1000%.' };
+  if (brackets.length > 1) return { irrPct: null, reason: 'NPV crosses zero more than once; IRR is not unique and is not reported.' };
+  let [lo, hi] = brackets[0]!;
   let fLo = npvRaw(lo, capexVnd, flows);
-  const fHi = npvRaw(hi, capexVnd, flows);
-  if (Math.sign(fLo) === Math.sign(fHi)) return { irrPct: null, reason: 'No IRR in the range -99%…1000%.' };
   for (let k = 0; k < 200; k++) {
     const mid = (lo + hi) / 2;
     const fMid = npvRaw(mid, capexVnd, flows);
+    if (fMid === 0) { lo = hi = mid; break; }
     if (Math.sign(fMid) === Math.sign(fLo)) { lo = mid; fLo = fMid; } else hi = mid;
-    if (hi - lo < 1e-10) break;
+    if (hi - lo < 1e-12) break;
   }
   const root = (lo + hi) / 2;
   const check = Math.abs(npvRaw(root, capexVnd, flows));
-  if (check > Math.max(1, capexVnd * 1e-6)) return { irrPct: null, reason: 'IRR root failed validation.' };
+  if (check > Math.max(1, Math.abs(capexVnd) * 1e-6)) return { irrPct: null, reason: 'IRR root failed validation.' };
   return { irrPct: Math.round(root * 1e6) / 1e4, reason: null };
 }
 

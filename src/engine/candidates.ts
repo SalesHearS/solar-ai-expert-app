@@ -11,7 +11,7 @@
  */
 import { issue, hasErrors, type EngineIssue, type VerificationState } from './issues';
 import type { BessSpec, InverterSpec, ModuleSpec } from './equipment';
-import { packModules } from './geometry';
+import { packModules, type Rect } from './geometry';
 import { validateRoofPlane, type RoofPlaneInput } from './roof';
 import { designMultiPlane, stringLimits, stringableCounts, type MultiPlaneDesign, type SiteTemperatures, type StringDesign } from './electrical';
 import { flatHourlyFromMonthly, monthlyProduction, syntheticHourlyProfile, type YieldSource } from './yieldModel';
@@ -91,6 +91,8 @@ export interface Candidate {
   stringPlan: MultiPlaneDesign;
   bess: { spec: BessSpec; units: number } | null;
   perPlane: Array<{ planeId: string; modules: number; kwp: number }>;
+  /** Preliminary module placements per plane (metres in the roof plane), for layout drawings. */
+  layout: Array<{ planeId: string; orientation: 'portrait' | 'landscape' | 'none'; placements: Rect[] }>;
   annualPvKwh: number;
   monthlyPvKwh: number[];
   annualSelfKwh: number;
@@ -217,7 +219,7 @@ export function generateOptions(input: EngineInput): EngineOutput {
     const planeMax = input.planes.map((p) => {
       const pk = packModules(p.geometry, { moduleLengthM: mod.lengthMm / 1000, moduleWidthM: mod.widthMm / 1000, setbackM: p.setbackM, moduleGapM: input.packing.moduleGapM, rowGapM: input.packing.rowGapM, obstacles: p.obstacles, corridors: p.corridors });
       const y = yields.get(p.id)!;
-      return { id: p.id, max: pk.count, specific: sum(y.monthlyKwhPerKwp) * (1 - p.shadingLoss), plane: p };
+      return { id: p.id, max: pk.count, specific: sum(y.monthlyKwhPerKwp) * (1 - p.shadingLoss), plane: p, pack: pk };
     });
     const maxN = sum(planeMax.map((p) => p.max));
     maxByModule.push({ sku: mod.sku, count: maxN });
@@ -282,6 +284,7 @@ export function generateOptions(input: EngineInput): EngineOutput {
       const cf = cashflowInput(input, capex.totalVnd, year1Savings, priceOf(pb, best.inv.sku)!.unitSell * best.count);
       candidates.push({
         module: mod, moduleCount: n, dcKwp, inverter: best.inv, inverterCount: best.count, strings: best.design, stringPlan: best.plan, bess: null, perPlane,
+        layout: perPlane.map((pp) => { const pk = planeMax.find((x) => x.id === pp.planeId)!.pack; return { planeId: pp.planeId, orientation: pk.orientation, placements: pk.placements.slice(0, pp.modules) }; }),
         annualPvKwh: sum(monthly), monthlyPvKwh: monthly, annualSelfKwh: annualSelf, annualExportKwh: annualExport, annualCurtailedKwh: annualCurtailed, selfSufficiencyRatio: ssr, selfConsumptionRatio: scr, selfUseState,
         year1SavingsVnd: year1Savings, bessDispatch: null, capex, finance: summarise(capex.totalVnd, cf, input.finance.discountRatePct), sensitivity: sensitivity(capex.totalVnd, cf, input.finance.discountRatePct),
       });

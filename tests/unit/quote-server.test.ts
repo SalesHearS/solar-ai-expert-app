@@ -90,6 +90,7 @@ describe('quote issuance (server logic)', () => {
       expect(doc.getTitle()).toContain(q.snapshot.report_id);
       expect(doc.getSubject()).toBe(`SHA-256 ${q.content_hash}`);
       expect(bytes.length).toBeGreaterThan(10_000);
+      if (process.env.PDF_OUT) (await import('node:fs')).writeFileSync(`${process.env.PDF_OUT}/${edition}.pdf`, bytes);
     }
   });
 });
