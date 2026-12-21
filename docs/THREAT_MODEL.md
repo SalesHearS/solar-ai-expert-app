@@ -22,3 +22,8 @@
 | T18 | Hand-over to an outsider or of finished work | Tasks | New assignee must be an active member; only open/in-progress/rejected tasks; note required; audited | rules + unit tests |
 
 Residual risks are tracked in `06_PROJECT_STATE.md` and `docs/RELEASE_CHECKLIST.md`.
+
+
+## T19 Customer documents leaving the app via Drive/OneDrive
+
+Risk: quote PDFs and notes contain personal data; a wrong folder share exposes them. Controls: sync runs only server-side with lead-access check and rate limit (30/h per user); records are server-written; only admins choose provider/root; no real adapter is configured in this build; turning one on requires a service account/app registration scoped to one shared drive or site, secrets in Cloud Functions secrets, and a privacy review (DOCUMENT_SYNC.md).

@@ -252,4 +252,21 @@ describe('DEMO app flows (jsdom)', () => {
     await user.click(screen.getByRole('button', { name: 'Sync draft now' }));
     await waitFor(() => expect(screen.queryByText(/Saved on this device only/)).not.toBeInTheDocument());
   }, 30000);
+  it('document sync: sales files meeting notes to simulated Google Drive and the timeline shows it', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Sales An/);
+    await createLead(user, 'Đỗ Minh Khang', '0977000333', true);
+    await screen.findByRole('heading', { name: /Đỗ Minh Khang/ });
+    await user.selectOptions(screen.getByLabelText('Log activity'), 'meeting');
+    await user.type(screen.getByLabelText(/^Notes/), 'Met on site, wants a quote by Friday');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await screen.findByText('Met on site, wants a quote by Friday');
+    expect(screen.getByText(/Filed to: Google Drive \(simulated\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sync documents' }));
+    expect(await screen.findByText(/Uploaded 1, already synced 0, failed 0, skipped 0/)).toBeInTheDocument();
+    expect(await screen.findByText('Meeting and contact notes.txt', { selector: 'td' })).toBeInTheDocument();
+    expect(await screen.findByText(/Filed .* to Google Drive \(simulated\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sync documents' }));
+    expect(await screen.findByText(/Uploaded 0, already synced 1/)).toBeInTheDocument();
+  }, 30_000);
 });

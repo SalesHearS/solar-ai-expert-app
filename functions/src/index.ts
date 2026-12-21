@@ -12,7 +12,11 @@ import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import Anthropic from '@anthropic-ai/sdk';
 import { AdminStore } from './adminStore';
 import { extractBillWithClaude } from './claudeOcr';
-import { serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit } from '../../src/domain/server';
+import { serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, serverSyncLeadDocuments, writeAudit } from '../../src/domain/server';
+import type { StorageAdapter } from '../../src/domain/docsync';
+import { renderQuotePdf } from '../../src/domain/pdf';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { dispatchOutbox, type ChannelAdapter } from '../../src/domain/notify';
 import type { Dispute } from '../../src/domain/disputes';
 import { QuoteBlockedError } from '../../src/domain/quote';
@@ -187,3 +191,23 @@ export const notifyOnDispute = onDocumentWritten('tenants/{t}/disputes/{id}', as
   if (after) await serverOnDispute(store, event.params.t as string, before, after, new Date().toISOString());
 });
 export const auditDisputes = auditTrigger('tenants/{t}/disputes/{id}', 'dispute');
+
+// ---------- document sync (Google Drive / OneDrive adapters are not configured in this version) ----------
+/** Real storage adapters need OAuth credentials (docs/DOCUMENT_SYNC.md); until then records are marked skipped. */
+const STORAGE_ADAPTERS: StorageAdapter[] = [];
+let pdfFonts: { regular: Uint8Array; bold: Uint8Array } | null = null;
+const fonts = () => (pdfFonts ??= {
+  regular: new Uint8Array(readFileSync(fileURLToPath(new URL('./fonts/DejaVuSans.ttf', import.meta.url)))),
+  bold: new Uint8Array(readFileSync(fileURLToPath(new URL('./fonts/DejaVuSans-Bold.ttf', import.meta.url)))),
+});
+export const syncLeadDocuments = onCall({ timeoutSeconds: 120, memory: '512MiB' }, async (req) => {
+  const { uid, tenantId, member } = await memberOf(req);
+  const leadId = (req.data as { leadId?: unknown })?.leadId;
+  if (typeof leadId !== 'string' || !leadId) throw new HttpsError('invalid-argument', 'leadId is required.');
+  const lead = (await db.doc(`tenants/${tenantId}/leads/${leadId}`).get()).data() as Lead | undefined;
+  if (!lead) throw new HttpsError('not-found', 'Lead not found.');
+  const seesAll = ['manager', 'admin', 'cfo'].includes(member.role);
+  if (!seesAll && lead.owner_uid !== uid && !lead.assignee_uids.includes(uid)) throw new HttpsError('permission-denied', 'No access to this lead.');
+  await rateLimit(tenantId, uid, 'syncLeadDocuments', 30, 3_600_000);
+  return serverSyncLeadDocuments(store, tenantId, leadId, { adapters: STORAGE_ADAPTERS, renderPdf: (q) => renderQuotePdf(q, fonts(), 'customer'), actor: { uid, displayName: member.display_name, role: member.role }, now: new Date().toISOString() });
+});

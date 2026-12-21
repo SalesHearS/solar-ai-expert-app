@@ -5,6 +5,7 @@ import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firest
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
 import type { Session, ServerApi } from './service';
 import type { DispatchResult } from '../domain/notify';
+import type { DocSyncResult } from '../domain/server';
 import type { Member } from '../domain/types';
 import type { QuoteVersion } from '../domain/quote';
 import type { ReminderRunResult } from '../domain/server';
@@ -74,5 +75,6 @@ export function firebaseServerApi(): ServerApi {
     audit: async () => { /* written server-side by Firestore triggers */ },
     onEvent: async () => { /* notification fan-out runs in Firestore triggers */ },
     dispatchOutbox: async () => (await httpsCallable<unknown, DispatchResult>(fns, 'dispatchOutboxNow')({})).data,
+    syncDocuments: async (leadId) => (await httpsCallable<unknown, DocSyncResult>(fns, 'syncLeadDocuments')({ leadId })).data,
   };
 }

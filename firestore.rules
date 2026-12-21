@@ -117,6 +117,11 @@ service cloud.firestore {
           allow update: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && unchanged(['tenant_id', 'lead_id', 'id']);
           allow delete: if false;
         }
+        // Document sync records (Drive/OneDrive): server-written only.
+        match /doc_sync/{syncId} {
+          allow read: if leadAccess(t, leadId);
+          allow write: if false;
+        }
         match /attachments/{attachmentId} {
           allow read: if leadAccess(t, leadId);
           allow create: if leadAccess(t, leadId) && stampedCreate(t) && request.resource.data.lead_id == leadId && request.resource.data.size_bytes < 15 * 1024 * 1024;

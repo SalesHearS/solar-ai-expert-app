@@ -219,6 +219,21 @@ describe('collaboration: task hand-over, comments, outbox, status history', () =
   });
 });
 
+describe('document sync records and storage settings', () => {
+  it('ALLOW lead-access read of sync records; DENY other reps and every client write; settings writable by admin only', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `tenants/${T1}/leads/L-A/doc_sync/S1`), { id: 'S1', lead_id: 'L-A', status: 'synced' });
+    });
+    await assertSucceeds(getDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A/doc_sync/S1`)));
+    await assertSucceeds(getDoc(doc(as('mgr'), `tenants/${T1}/leads/L-A/doc_sync/S1`)));
+    await assertFails(getDoc(doc(as('salesB'), `tenants/${T1}/leads/L-A/doc_sync/S1`)));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A/doc_sync/S2`), { id: 'S2', status: 'synced' }));
+    await assertFails(updateDoc(doc(as('admin'), `tenants/${T1}/leads/L-A/doc_sync/S1`), { status: 'failed' }));
+    await assertFails(setDoc(doc(as('mgr'), `tenants/${T1}/settings/document_storage`), { provider: 'gdrive', simulated: true, root_folder_name: 'X' }));
+    await assertSucceeds(setDoc(doc(as('admin'), `tenants/${T1}/settings/document_storage`), { provider: 'gdrive', simulated: true, root_folder_name: 'X' }));
+  });
+});
+
 describe('dispute cases', () => {
   const hash = 'a'.repeat(64);
   const dispute = (extra: Record<string, unknown> = {}) => ({ id: 'D1', tenant_id: T1, subject: { type: 'task', id: 'TK3', title: 'x' }, parties: ['mgr', 'salesA'], raised_by: 'salesA', reason: 'Evidence was ignored by reviewer', status: 'open', frozen_evidence: { a: 1 }, evidence_hash: hash, reviewer_uid: null, decision: null, appeal: null, appeal_reviewer_uid: null, appeal_decision: null, history: [{ at: now, by: 'salesA', action: 'opened', note: null }], created_at: now, created_by: 'salesA', updated_at: now, updated_by: 'salesA', schema_version: 1, ...extra });

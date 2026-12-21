@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { LocalStore } from '../../src/data/store';
 import { seedDemo, DEMO_TENANT } from '../../src/data/demoSeed';
 import { SalesService, demoServerApi, type Session } from '../../src/data/service';
@@ -5,6 +6,8 @@ import type { Survey } from '../../src/domain/survey';
 import { emptySurvey } from '../../src/domain/survey';
 import { demoYield } from '../../src/fixtures/demo';
 import type { Role } from '../../src/domain/types';
+
+const testFonts = { regular: new Uint8Array(readFileSync('public/fonts/DejaVuSans.ttf')), bold: new Uint8Array(readFileSync('public/fonts/DejaVuSans-Bold.ttf')) };
 
 export function fixedClock(start = '2026-12-21T03:00:00.000Z') {
   let t = Date.parse(start);
@@ -16,7 +19,7 @@ export async function demoWorld(clock = fixedClock()) {
   await seedDemo(store, clock.now());
   const as = (uid: string, role: Role) => {
     const session: Session = { uid, tenantId: DEMO_TENANT, role, displayName: uid, email: `${uid}@demo.invalid` };
-    return new SalesService(store, session, demoServerApi(store, () => session, clock.now), clock.now);
+    return new SalesService(store, session, demoServerApi(store, () => session, clock.now, { fonts: async () => testFonts }), clock.now);
   };
   return { store, clock, as };
 }

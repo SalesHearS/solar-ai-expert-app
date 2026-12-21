@@ -17,6 +17,7 @@ import { buildEngineInput, type Survey } from './survey';
 import { runScheduler, idempotencyKey } from './followup';
 import type { Activity, Followup, Lead, LeadStatus, Member, Task, TaskComment } from './types';
 import type { Dispute } from './disputes';
+import { planSync, PROVIDER_LABEL, type DocSyncRecord, type StorageAdapter, type StorageProvider, type SyncDocument } from './docsync';
 import { DEFAULT_ROUTES, notify, type NotificationRoutes, type NotifyResult } from './notify';
 
 export interface Actor { uid: string; displayName: string; role: string }
@@ -227,4 +228,74 @@ export async function serverOnDispute(store: DocStore, tenantId: string, before:
   const dec = s === 'closed' ? after.appeal_decision ?? after.decision : after.decision;
   if (!dec) return null;
   return notify(store, tenantId, { ...base, eventKey: `${after.id}:${s}:decision`, recipients: after.parties, title: s === 'decided' ? `Dispute decided: ${after.subject.title}` : `Dispute closed: ${after.subject.title}`, body: `${dec.outcome.replace('_', ' ')}: ${dec.note}` }, now, routes);
+}
+
+export interface DocumentStorageSettings { provider: StorageProvider | null; simulated: boolean; root_folder_name: string }
+export const DEFAULT_STORAGE: DocumentStorageSettings = { provider: null, simulated: true, root_folder_name: 'Solar AI Expert' };
+
+export async function loadStorageSettings(store: DocStore, tenantId: string): Promise<DocumentStorageSettings> {
+  const doc = await store.get<Partial<DocumentStorageSettings>>(`${tenantPath(tenantId)}/settings/document_storage`).catch(() => null);
+  return { ...DEFAULT_STORAGE, ...(doc ?? {}) };
+}
+
+export interface DocSyncResult { provider: StorageProvider | null; uploaded: number; alreadySynced: number; failed: number; skipped: number; records: DocSyncRecord[] }
+
+/**
+ * Collect a lead's documents from trusted data (issued quote versions rendered to the customer PDF, meeting notes
+ * from the activity log, the latest survey summary) and sync them through the configured adapter. Idempotent.
+ */
+export async function serverSyncLeadDocuments(store: DocStore, tenantId: string, leadId: string, deps: { adapters: readonly StorageAdapter[]; renderPdf: (q: QuoteVersion) => Promise<Uint8Array>; actor: Actor; now: string }): Promise<DocSyncResult> {
+  const tp = tenantPath(tenantId);
+  const lead = await store.get<Lead>(`${tp}/leads/${leadId}`);
+  if (!lead) throw new Error('Lead not found.');
+  const settings = await loadStorageSettings(store, tenantId);
+  const enc = new TextEncoder();
+  const docs: SyncDocument[] = [];
+  for (const q of await store.list<QuoteVersion>(`${tp}/quotes/${leadId}/versions`)) {
+    docs.push({ kind: 'quote_pdf', entityId: `${leadId}-v${q.snapshot.version}`, name: `${q.snapshot.report_id}.pdf`, contentType: 'application/pdf', bytes: await deps.renderPdf(q) });
+  }
+  const acts = (await store.list<Activity>(`${tp}/leads/${leadId}/activities`)).filter((a) => ['note', 'call', 'visit', 'meeting', 'message'].includes(a.kind)).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+  if (acts.length) {
+    const text = [`Meeting and contact notes: ${lead.customer_name}`, '', ...acts.map((a) => `${a.occurred_at}  [${a.kind}]  ${a.summary}`)].join('\n');
+    docs.push({ kind: 'meeting_notes', entityId: leadId, name: 'Meeting and contact notes.txt', contentType: 'text/plain', bytes: enc.encode(text) });
+  }
+  const surveys = (await store.list<Survey>(`${tp}/leads/${leadId}/surveys`)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (surveys[0]) {
+    const sv = surveys[0];
+    const summary = { site: sv.site, roof_planes: sv.roofPlanes, bills: sv.bills.map((b) => ({ period: `${b.periodStart}..${b.periodEnd}`, kwh: b.kwh, confirmed: !!b.confirmedBy })), goals: sv.goals, photos_sha256: sv.photos };
+    docs.push({ kind: 'survey', entityId: sv.id, name: 'Site survey summary.json', contentType: 'application/json', bytes: enc.encode(JSON.stringify(summary, null, 2)) });
+  }
+  const res: DocSyncResult = { provider: settings.provider, uploaded: 0, alreadySynced: 0, failed: 0, skipped: 0, records: [] };
+  const adapter = settings.provider ? deps.adapters.find((a) => a.provider === settings.provider && a.simulated === settings.simulated) ?? null : null;
+  const plan = await planSync(settings.provider ?? 'gdrive', settings.root_folder_name, lead, docs);
+  for (const item of plan) {
+    const path = `${tp}/leads/${leadId}/doc_sync/${item.key}`;
+    const prev = await store.get<DocSyncRecord>(path);
+    if (prev?.status === 'synced') { res.alreadySynced++; res.records.push(prev); continue; }
+    const base: DocSyncRecord = { id: item.key, tenant_id: tenantId, lead_id: leadId, provider: settings.provider ?? 'gdrive', simulated: settings.simulated, kind: item.doc.kind, entity_id: item.doc.entityId, name: item.doc.name, sha256: item.sha, size_bytes: item.doc.bytes.length, path: item.path, status: 'skipped', file_id: null, web_url: null, attempts: prev?.attempts ?? 0, last_error: null, synced_at: null, updated_at: deps.now };
+    if (!adapter) {
+      const rec = { ...base, last_error: settings.provider ? `No ${PROVIDER_LABEL[settings.provider]} adapter is configured.` : 'No document storage is configured for this tenant.' };
+      await store.set(path, rec); res.skipped++; res.records.push(rec); continue;
+    }
+    let rec: DocSyncRecord = base;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const folderId = await adapter.ensureFolder(item.path);
+        const up = await adapter.upload(folderId, item.doc.name, item.doc.contentType, item.doc.bytes, item.key);
+        rec = { ...base, status: 'synced', file_id: up.fileId, web_url: up.webUrl, attempts: base.attempts + attempt + 1, synced_at: deps.now };
+        break;
+      } catch (e) {
+        rec = { ...base, status: 'failed', attempts: base.attempts + attempt + 1, last_error: e instanceof Error ? e.message : String(e) };
+      }
+    }
+    await store.set(path, rec);
+    res.records.push(rec);
+    if (rec.status === 'synced') {
+      res.uploaded++;
+      const id = uuid();
+      await store.create(`${tp}/leads/${leadId}/activities/${id}`, { id, tenant_id: tenantId, lead_id: leadId, kind: 'file', summary: `Filed “${item.doc.name}” to ${PROVIDER_LABEL[adapter.provider]}${adapter.simulated ? ' (simulated)' : ''}: ${item.path.join(' / ')}`, occurred_at: deps.now, eligible_for_followup: false, created_at: deps.now, created_by: deps.actor.uid, updated_at: deps.now, updated_by: deps.actor.uid, schema_version: 1 });
+    } else res.failed++;
+  }
+  await writeAudit(store, { id: uuid(), tenant_id: tenantId, at: deps.now, actor_uid: deps.actor.uid, action: 'documents.sync', entity: 'lead', entity_id: leadId, after: { provider: settings.provider, simulated: settings.simulated, uploaded: res.uploaded, alreadySynced: res.alreadySynced, failed: res.failed, skipped: res.skipped }, request_id: uuid() });
+  return res;
 }

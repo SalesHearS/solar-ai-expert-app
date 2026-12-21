@@ -53,3 +53,9 @@ Bills: `customer_id,site_id,period_start,period_end,kwh,total_vnd,tariff_id,sour
 
 Interval load: `site_id,timestamp_iso,interval_minutes,energy_kwh,quality_flag,source` (contiguous, one interval
 size, ISO timestamps with offset; aggregated to hourly; a full year = 8,760 hours enables verified self-use).
+
+
+## Document sync
+
+- `tenants/{t}/settings/document_storage` — `{ provider: 'gdrive'|'onedrive'|null, simulated, root_folder_name }`, admin write.
+- `tenants/{t}/leads/{leadId}/doc_sync/{key}` — one record per filed document (provider, kind, entity_id, name, sha256, size_bytes, path[], status, file_id, web_url, attempts, last_error, synced_at). Server write only. See DOCUMENT_SYNC.md.

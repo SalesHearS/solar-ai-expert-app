@@ -40,6 +40,8 @@ export async function seedDemo(store: DocStore, now: string): Promise<void> {
     telegram: { ...DEFAULT_ROUTES.telegram, enabled: true, simulated: true, project_chats: { '*': 'SIMULATED-telegram-project-chat' } },
     zalo: { ...DEFAULT_ROUTES.zalo, enabled: true, simulated: true, sales_group_id: 'SIMULATED-zalo-sales-group' },
   });
+  // DEMO only: file documents to a SIMULATED Google Drive (switchable to simulated OneDrive by an admin).
+  await store.set(`tenants/${DEMO_TENANT}/settings/document_storage`, { provider: 'gdrive', simulated: true, root_folder_name: 'Solar AI Expert (DEMO)' });
 }
 
 /**

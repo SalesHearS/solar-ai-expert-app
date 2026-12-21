@@ -168,4 +168,14 @@ describe('callable functions in the emulator', () => {
     await as('boss');
     expect((await call('dispatchOutboxNow', {})).data).toMatchObject({ sent: 0, failed: 0 });
   });
+
+  it('syncLeadDocuments checks lead access and, with no storage adapter configured, uploads nothing and records skipped', async () => {
+    await as('rep2');
+    await expect(call('syncLeadDocuments', { leadId: 'L1' })).rejects.toMatchObject({ code: 'functions/permission-denied' });
+    await as('rep1');
+    await expect(call('syncLeadDocuments', {})).rejects.toMatchObject({ code: 'functions/invalid-argument' });
+    const r = (await call('syncLeadDocuments', { leadId: 'L1' })).data as { provider: string | null; uploaded: number; failed: number; skipped: number; records: { status: string }[] };
+    expect(r).toMatchObject({ provider: null, uploaded: 0, failed: 0 });
+    expect(r.records.every((x) => x.status === 'skipped')).toBe(true);
+  });
 });

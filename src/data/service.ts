@@ -3,8 +3,10 @@
  * server-side in Firebase mode) and routes trusted operations (quote issue, reminders, audit) to the server.
  */
 import type { DocStore } from './store';
-import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, serverSyncLeadDocuments, loadStorageSettings, type DocSyncResult, type DocumentStorageSettings, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
 import { dispatchOutbox, parseMentions, SimulatedAdapter, type DispatchResult, type OutboxMessage } from '../domain/notify';
+import { SimulatedStorage, type DocSyncRecord } from '../domain/docsync';
+import type { PdfFonts } from '../domain/pdf';
 import { bucketByDue, openTask } from '../domain/crm';
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
@@ -32,6 +34,8 @@ export interface ServerApi {
   onEvent(e: ServerEvent): Promise<void>;
   /** DEMO delivers the outbox through simulated Telegram/Zalo adapters; Firebase mode uses the scheduled function. */
   dispatchOutbox(): Promise<DispatchResult>;
+  /** File the lead's documents to the tenant's Drive/OneDrive (simulated adapters in DEMO). */
+  syncDocuments(leadId: string): Promise<DocSyncResult>;
 }
 
 export type ServerEvent =
@@ -47,8 +51,10 @@ export class ValidationError extends Error {
 
 /** Simulated channel adapters shared by the DEMO session (no network, no tokens). */
 export const demoAdapters = [new SimulatedAdapter('telegram'), new SimulatedAdapter('zalo')];
+/** Simulated Google Drive and OneDrive for the DEMO (in-memory folder trees, no OAuth). */
+export const demoStorage = [new SimulatedStorage('gdrive'), new SimulatedStorage('onedrive')];
 
-export function demoServerApi(store: DocStore, session: () => Session, clock: () => string): ServerApi {
+export function demoServerApi(store: DocStore, session: () => Session, clock: () => string, opts: { fonts?: () => Promise<PdfFonts> } = {}): ServerApi {
   return {
     issueQuote: (leadId, validityDays, finance) => {
       const s = session();
@@ -65,6 +71,12 @@ export function demoServerApi(store: DocStore, session: () => Session, clock: ()
       else await serverOnDispute(store, s.tenantId, e.before, e.after, clock());
     },
     dispatchOutbox: () => dispatchOutbox(store, session().tenantId, demoAdapters, clock()),
+    syncDocuments: async (leadId) => {
+      const s = session();
+      const fonts = opts.fonts ?? (async () => (await import('./pdfFonts')).loadBrowserFonts());
+      const { renderQuotePdf } = await import('../domain/pdf');
+      return serverSyncLeadDocuments(store, s.tenantId, leadId, { adapters: demoStorage, renderPdf: async (q) => renderQuotePdf(q, await fonts(), 'customer'), actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock() });
+    },
   };
 }
 
@@ -377,6 +389,29 @@ export class SalesService {
     const from = members.find((m) => m.uid === t.assignee_uid)?.display_name ?? t.assignee_uid;
     await this.writeComment({ ...t, ...patch }, 'handoff', `Handed over from ${from} to ${target.display_name}: ${note.trim()}`);
     await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } });
+  }
+
+  // ---------- document sync ----------
+  async syncDocuments(leadId: string): Promise<DocSyncResult> {
+    await this.requireLead(leadId);
+    return this.server.syncDocuments(leadId);
+  }
+  async getStorageSettings(): Promise<DocumentStorageSettings> {
+    return loadStorageSettings(this.store, this.session.tenantId);
+  }
+  /** Admin only: choose where documents are filed. Only simulated adapters exist until real OAuth is set up. */
+  async setStorageSettings(next: { provider: DocumentStorageSettings['provider']; root_folder_name: string }): Promise<void> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can change document storage.');
+    const root = next.root_folder_name.trim();
+    if (root.length < 2 || root.length > 80) throw new Error('Root folder name must be 2 to 80 characters.');
+    const before = await this.getStorageSettings();
+    const after: DocumentStorageSettings = { provider: next.provider, simulated: true, root_folder_name: root };
+    await this.store.set(`${this.tp}/settings/document_storage`, after);
+    await this.server.audit({ action: 'settings.document_storage', entity: 'settings', entity_id: 'document_storage', before, after });
+  }
+  async listDocSync(leadId: string): Promise<DocSyncRecord[]> {
+    await this.requireLead(leadId);
+    return (await this.store.list<DocSyncRecord>(`${this.tp}/leads/${leadId}/doc_sync`)).sort((a, b) => a.path.join('/').localeCompare(b.path.join('/')) || a.name.localeCompare(b.name));
   }
 
   // ---------- disputes ----------

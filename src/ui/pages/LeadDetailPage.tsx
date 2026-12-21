@@ -10,6 +10,7 @@ import { QuoteVersions } from '../QuoteVersions';
 import { canTransition } from '../../domain/leads';
 import { LEAD_STATUSES, type LeadStatus, type Consent } from '../../domain/types';
 import { RaiseDispute } from './DisputesPage';
+import { DocumentsCard } from '../DocumentsCard';
 
 export function LeadDetailPage() {
   const { id = '' } = useParams();
@@ -95,6 +96,7 @@ export function LeadDetailPage() {
 
       <FollowupPanel leadId={l.id} closed={closed} onChange={acts.reload} />
 
+      <DocumentsCard leadId={l.id} onSynced={() => acts.reload()} />
       <div className="card">
         <h2>{t('lead.activities')}</h2>
         <div className="row">

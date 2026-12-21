@@ -4,6 +4,7 @@ import { useApp } from '../AppContext';
 import { useAsync } from '../useAsync';
 import { ErrorBox } from '../components';
 import { CsvImport } from '../CsvImport';
+import { StorageSettingsCard } from '../DocumentsCard';
 import { CATALOG_FIELDS, PRICEBOOK_FIELDS, importCatalog, importPricebook } from '../../domain/csv';
 import type { CatalogDoc } from '../../domain/server';
 
@@ -21,6 +22,7 @@ export function DataPage() {
       <h1>{t('data.title')}</h1>
       <div className="alert warn">{t('data.blocked')}</div>
       <ErrorBox error={err} />
+      <StorageSettingsCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
         <div className="table-wrap"><table>
