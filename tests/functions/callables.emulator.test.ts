@@ -117,6 +117,20 @@ describe('callable functions in the emulator', () => {
     expect((r2.data as QuoteVersion).snapshot.version).toBe(2);
   });
 
+  it('concurrent issuance against real Firestore yields unique version numbers, each audited, header points to the latest', async () => {
+    await as('rep1');
+    const results = await Promise.allSettled([1, 2, 3].map(() => call('issueQuote', { leadId: 'L1', validityDays: 30 })));
+    const ok = results.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof call>>> => r.status === 'fulfilled').map((r) => (r.value.data as QuoteVersion).snapshot.version);
+    expect(ok.length).toBe(3); // well under the 30/hour rate limit
+    expect(new Set(ok).size).toBe(ok.length);
+    expect(Math.min(...ok)).toBe(3);
+    const audit = await (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/tenants/${T}/audit_events?pageSize=300`, { headers: { Authorization: 'Bearer owner' } })).json() as { documents?: Array<{ fields: Record<string, { stringValue?: string }> }> };
+    const issued = (audit.documents ?? []).filter((d) => d.fields.action?.stringValue === 'quote.issue').map((d) => d.fields.entity_id?.stringValue);
+    for (const v of ok) expect(issued).toContain(`L1/v${v}`);
+    const header = await (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/tenants/${T}/quotes/L1`, { headers: { Authorization: 'Bearer owner' } })).json() as { fields: Record<string, { integerValue?: string }> };
+    expect(Number(header.fields.latest_version?.integerValue)).toBe(Math.max(...ok));
+  });
+
   it('runRemindersNow is manager-only', async () => {
     await as('rep1');
     await expect(call('runRemindersNow', {})).rejects.toMatchObject({ code: 'functions/permission-denied' });
