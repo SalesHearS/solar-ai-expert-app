@@ -74,7 +74,19 @@ export class SalesService {
     return leads.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 
-  getLead(id: string): Promise<Lead | null> { return this.store.get<Lead>(`${this.tp}/leads/${id}`); }
+  /** Returns null for leads this user may not access (Firestore Rules enforce the same in Firebase mode). */
+  async getLead(id: string): Promise<Lead | null> {
+    const lead = await this.store.get<Lead>(`${this.tp}/leads/${id}`).catch(() => null);
+    return lead && this.canAccess(lead) ? lead : null;
+  }
+  private canAccess(l: Pick<Lead, 'owner_uid' | 'assignee_uids'>): boolean {
+    return this.seesAll() || l.owner_uid === this.session.uid || l.assignee_uids.includes(this.session.uid);
+  }
+  private async requireLead(id: string): Promise<Lead> {
+    const l = await this.getLead(id);
+    if (!l) throw new Error('Lead not found or not accessible.');
+    return l;
+  }
 
   /** Validate and look for duplicates among leads this user can see. Never merges. */
   async checkLead(input: LeadInput) {
@@ -151,11 +163,13 @@ export class SalesService {
     return a;
   }
   async listActivities(leadId: string): Promise<Activity[]> {
+    await this.requireLead(leadId);
     return (await this.store.list<Activity>(`${this.tp}/leads/${leadId}/activities`)).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   }
 
   // ---------- follow-ups ----------
   async listFollowups(leadId: string): Promise<Followup[]> {
+    await this.requireLead(leadId);
     return (await this.store.list<Followup>(`${this.tp}/leads/${leadId}/followups`)).sort((a, b) => a.due_at.localeCompare(b.due_at));
   }
   async listAllMyFollowups(): Promise<Array<Followup & { lead_name: string }>> {
@@ -196,11 +210,13 @@ export class SalesService {
 
   // ---------- surveys ----------
   async getSurvey(leadId: string): Promise<Survey | null> {
+    await this.requireLead(leadId);
     const list = await this.store.list<Survey>(`${this.tp}/leads/${leadId}/surveys`);
     return list.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
   }
   /** Always saves the draft first; external calls (PVGIS/OCR) happen only after a successful save. */
   async saveSurvey(s: Survey): Promise<Survey> {
+    await this.requireLead(s.lead_id);
     const next = { ...s, updated_at: this.clock() };
     await this.store.set(`${this.tp}/leads/${s.lead_id}/surveys/${s.id}`, next);
     return next;
@@ -208,21 +224,29 @@ export class SalesService {
   async completeSurvey(s: Survey): Promise<void> {
     await this.saveSurvey({ ...s, status: 'complete' });
     const lead = await this.getLead(s.lead_id);
-    if (lead && ['new', 'qualified'].includes(lead.status)) {
-      if (lead.status === 'new') await this.changeStatus(s.lead_id, 'qualified', null);
-      await this.changeStatus(s.lead_id, 'surveyed', null);
-    } else await this.addActivity(s.lead_id, 'survey_saved', 'Survey updated', true);
+    if (lead && ['new', 'qualified'].includes(lead.status)) await this.advanceTo(s.lead_id, 'surveyed');
+    else await this.addActivity(s.lead_id, 'survey_saved', 'Survey updated', true);
+  }
+
+  /** Move an open lead forward along the pipeline (new → qualified → surveyed → quoted); never moves backwards or reopens. */
+  private async advanceTo(leadId: string, target: 'surveyed' | 'quoted'): Promise<void> {
+    const order: LeadStatus[] = ['new', 'qualified', 'surveyed', 'quoted'];
+    const lead = await this.getLead(leadId);
+    if (!lead) return;
+    let idx = order.indexOf(lead.status);
+    if (idx < 0) return; // negotiating / closed: leave as is
+    while (idx < order.indexOf(target)) { idx++; await this.changeStatus(leadId, order[idx]!, null); }
   }
 
   // ---------- quotes ----------
   async issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions = DEFAULT_FINANCE): Promise<QuoteVersion> {
     const qv = await this.server.issueQuote(leadId, validityDays, finance);
-    const lead = await this.getLead(leadId);
-    if (lead && ['surveyed', 'negotiating', 'quoted'].includes(lead.status) && lead.status !== 'quoted') await this.changeStatus(leadId, 'quoted', null);
+    await this.advanceTo(leadId, 'quoted');
     await this.addActivity(leadId, 'quote_issued', `Quote ${qv.snapshot.report_id} issued (SHA-256 ${qv.content_hash.slice(0, 12)}…)`, true);
     return qv;
   }
   async listQuoteVersions(leadId: string): Promise<QuoteVersion[]> {
+    await this.requireLead(leadId);
     return (await this.store.list<QuoteVersion>(`${this.tp}/quotes/${leadId}/versions`)).sort((a, b) => b.snapshot.version - a.snapshot.version);
   }
   async listApprovals(): Promise<Array<{ id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null }>> {
