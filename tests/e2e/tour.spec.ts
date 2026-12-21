@@ -75,5 +75,21 @@ test('sales tour: inbox, pipeline and tasks as a sales rep', async ({ page }) =>
   // a sales rep sees only their own customers in the pipeline
   await page.getByRole('link', { name: 'Pipeline', exact: true }).click();
   await expect(page.getByText(/Hoàng Gia Bảo/)).toHaveCount(0);
+  // documents: file a lead's notes to the simulated Drive
+  await page.getByRole('link', { name: 'Leads', exact: true }).click();
+  await page.locator('main a[href*="/leads/"]').first().click();
+  await expect(page.getByRole('heading', { name: 'Documents (Drive / OneDrive)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sync documents' }).click();
+  await expect(page.getByText(/Uploaded \d+, already synced/)).toBeVisible({ timeout: 30000 });
+  await shot(page, '24-sales-lead-documents');
+  // CFO: commercial policy and approvals
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: /Demo CFO/ }).click();
+  await page.getByRole('link', { name: 'Catalog & prices', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Commercial approval policy (CFO)' })).toBeVisible();
+  await shot(page, '25-cfo-policy');
+  await page.getByRole('link', { name: 'Approvals', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await shot(page, '26-cfo-approvals');
   expect(errors).toEqual([]);
 });

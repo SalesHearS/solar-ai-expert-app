@@ -50,7 +50,10 @@ offline drafts kept encrypted until synced) · missing consent (quote issuance b
 | Immutable quote / PDF | quote-server, functions emulator, rules | PASS |
 | Follow-up 3/7/15/30/custom with dedup | crm, quote-server | PASS |
 | Tasks / evidence / audit | crm, rules, functions emulator (triggers) | PASS |
-| CFO approvals | rules (approvals, pricebooks); approvals UI | PASS |
+| CFO approvals | rules (approvals, pricebooks, commercial policy); approvals UI; `commercial.test.ts` (discount/margin thresholds route to CFO; no policy → CFO for all) | PASS (policy thresholds are DEMO until the CFO sets them) |
+| Manager hand-over of a person's work | `move-work.test.ts` (open leads/tasks move; closed and dispute-frozen stay; audited, notified) | PASS |
+| Document sync (Drive / OneDrive) | `docsync.test.ts`, integration › document sync, rules › document sync records, functions emulator › syncLeadDocuments | PASS on simulated adapters; real Drive/OneDrive not connected |
+| Panel layout DXF / shading per plane | `dxf.test.ts` (well-formed R12, layers, counts, Vietnamese labels); `shading.test.ts` | PASS |
 | PVGIS / OCR with fallback | adapters, simulated, claude-ocr (mocked SDK) | PASS on mocks; live APIs not called |
 | Lint / typecheck / unit / integration / e2e | `npm run verify` + CI | PASS (e2e in CI only) |
 | Firestore emulator security tests | `npm run test:rules` | PASS |
