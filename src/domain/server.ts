@@ -11,8 +11,9 @@ import { generateOptions, type FinanceAssumptions } from '../engine/candidates';
 import { localDate } from '../engine/time';
 import type { SiteTemperatures } from '../engine/electrical';
 import { auditEvent } from './audit';
+import { checkCommercial, commercialFigures, validatePolicy, type CommercialPolicy } from './commercial';
 import { uuid } from './canonical';
-import { issueQuote, QuoteBlockedError, type QuoteVersion, type SourceManifestEntry } from './quote';
+import { issueQuote, QuoteBlockedError, snapshotOptions, type QuoteVersion, type SourceManifestEntry } from './quote';
 import { buildEngineInput, type Survey } from './survey';
 import { runScheduler, idempotencyKey } from './followup';
 import type { Activity, Followup, Lead, LeadStatus, Member, Task, TaskComment } from './types';
@@ -65,7 +66,22 @@ export async function prepareEngine(store: DocStore, tenantId: string, survey: S
   return { pricebook, tariffDoc, specs, input, assumptions, out };
 }
 
-export interface IssueRequest { tenantId: string; leadId: string; actor: Actor; now: string; validityDays: number; finance: FinanceAssumptions; temps: SiteTemperatures; allowDemo: boolean; hourlyPvPerKwp?: number[] | null }
+export interface DiscountRequest { vnd: number; reason: string }
+export interface IssueRequest { tenantId: string; leadId: string; actor: Actor; now: string; validityDays: number; finance: FinanceAssumptions; temps: SiteTemperatures; allowDemo: boolean; hourlyPvPerKwp?: number[] | null; discount?: DiscountRequest | null }
+
+export async function loadCommercialPolicy(store: DocStore, tenantId: string): Promise<CommercialPolicy | null> {
+  const p = await store.get<CommercialPolicy>(`${tenantPath(tenantId)}/settings/commercial_policy`).catch(() => null);
+  return p && validatePolicy(p).length === 0 ? p : null;
+}
+
+/** Discount requested by sales at issuance: whole VND, with a reason; hard cap 50% of any option (policy limits are lower). */
+export function validateDiscount(d: DiscountRequest | null | undefined): string[] {
+  if (!d || d.vnd === 0) return [];
+  const out: string[] = [];
+  if (!Number.isInteger(d.vnd) || d.vnd < 0) out.push('Discount must be a whole, non-negative VND amount.');
+  if (d.vnd > 0 && (typeof d.reason !== 'string' || d.reason.trim().length < 5)) out.push('A discount needs a reason (at least 5 characters).');
+  return out;
+}
 
 export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promise<QuoteVersion> {
   const tp = tenantPath(r.tenantId);
@@ -75,7 +91,15 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
   const survey = surveys.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
   if (!survey) throw new QuoteBlockedError(['no survey saved for this lead']);
   const asOf = localDate(r.now);
-  const ctx = await prepareEngine(store, r.tenantId, survey, asOf, r.finance, r.temps, r.hourlyPvPerKwp ?? null);
+  const discountIssues = validateDiscount(r.discount);
+  if (discountIssues.length) throw new QuoteBlockedError(discountIssues);
+  const discountVnd = r.discount?.vnd ?? 0;
+  const ctx = await prepareEngine(store, r.tenantId, survey, asOf, { ...r.finance, approvedDiscountVnd: discountVnd }, r.temps, r.hourlyPvPerKwp ?? null);
+  if (discountVnd > 0) {
+    const tooBig = snapshotOptions(ctx.out).map(commercialFigures).filter((f) => f && f.discount_pct > 50);
+    if (tooBig.length) throw new QuoteBlockedError([`Discount is more than 50% of the ${tooBig.map((f) => f!.tier).join(', ')} option.`]);
+  }
+  const policy = await loadCommercialPolicy(store, r.tenantId);
   const { pricebook, tariffDoc, specs, input, assumptions, out } = ctx;
   const manifest: SourceManifestEntry[] = [
     ...survey.roofPlanes.map((p) => ({ item: `Roof plane "${p.label}" dimensions`, source: p.measurementSource, version: null, state: (p.measurementSource === 'demo_fixture' ? 'DEMO' : ['tape_measured', 'laser_measured', 'drawing'].includes(p.measurementSource) ? 'VERIFIED' : 'UNVERIFIED') as SourceManifestEntry['state'] })),
@@ -109,9 +133,19 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
     const prevHeader = await store.get<QuoteHeader>(headerPath);
     if (!prevHeader || prevHeader.latest_version < header.latest_version) await store.set(headerPath, header);
     await writeAudit(store, { id: uuid(), tenant_id: r.tenantId, at: r.now, actor_uid: r.actor.uid, action: 'quote.issue', entity: 'quote_version', entity_id: `${r.leadId}/v${qv.snapshot.version}`, after: { report_id: qv.snapshot.report_id, hash: qv.content_hash, pricebook: qv.snapshot.pricebook, engine: qv.snapshot.engine_version }, request_id: uuid() });
+    const check = checkCommercial(qv.snapshot.options, policy);
     for (const kind of ['commercial', 'technical'] as const) {
       const id = `${r.leadId}-v${qv.snapshot.version}-${kind}`;
-      await store.set(`${tp}/approvals/${id}`, { id, tenant_id: r.tenantId, kind, status: 'pending', quote_id: r.leadId, version: qv.snapshot.version, report_id: qv.snapshot.report_id, requested_by: r.actor.uid, requested_at: r.now, decided_by: null, decided_at: null, decision_note: null, updated_at: r.now, updated_by: r.actor.uid });
+      const base = { id, tenant_id: r.tenantId, kind, status: 'pending', quote_id: r.leadId, version: qv.snapshot.version, report_id: qv.snapshot.report_id, requested_by: r.actor.uid, requested_at: r.now, decided_by: null as string | null, decided_at: null as string | null, decision_note: null as string | null, updated_at: r.now, updated_by: r.actor.uid };
+      if (kind === 'technical') { await store.set(`${tp}/approvals/${id}`, base); continue; }
+      const commercial = { ...base, policy_check: check, discount_vnd: discountVnd, discount_reason: discountVnd > 0 ? r.discount!.reason.trim() : null };
+      if (!check.needs_cfo) Object.assign(commercial, { status: 'approved', decided_by: `policy:${check.policy_version}`, decided_at: r.now, decision_note: `Within CFO policy ${check.policy_version}${policy?.demo ? ' (DEMO thresholds)' : ''}.` });
+      await store.set(`${tp}/approvals/${id}`, commercial);
+      await writeAudit(store, { id: uuid(), tenant_id: r.tenantId, at: r.now, actor_uid: r.actor.uid, action: check.needs_cfo ? 'approval.commercial.needs_cfo' : 'approval.commercial.within_policy', entity: 'approval', entity_id: id, after: { policy_check: check, discount_vnd: discountVnd }, request_id: uuid() });
+      if (check.needs_cfo) {
+        const cfos = (await store.list<Member>(`${tp}/members`)).filter((m) => m.active && m.role === 'cfo').map((m) => m.uid);
+        await notify(store, r.tenantId, { kind: 'quote_issued', eventKey: `${r.leadId}:v${qv.snapshot.version}:cfo`, recipients: cfos, actor_uid: r.actor.uid, title: `CFO approval needed: ${qv.snapshot.report_id}`, body: `${lead.customer_name}: ${check.reasons.join(' ')}`, lead_id: r.leadId }, r.now, await loadRoutes(store, r.tenantId));
+      }
     }
     await notify(store, r.tenantId, { kind: 'quote_issued', eventKey: `${r.leadId}:v${qv.snapshot.version}`, recipients: [lead.owner_uid, ...lead.assignee_uids], actor_uid: r.actor.uid, title: `Quote ${qv.snapshot.report_id} issued`, body: `${lead.customer_name}: version ${qv.snapshot.version}${balanced ? `, Balanced option ${balanced.dcKwp} kWp, ${balanced.capex.totalVnd.toLocaleString('en-US')} VND` : ''}. Awaiting commercial and technical approval.`, lead_id: r.leadId }, r.now, await loadRoutes(store, r.tenantId));
     return qv;

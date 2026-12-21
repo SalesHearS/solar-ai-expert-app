@@ -45,6 +45,8 @@ export function SurveyWizard() {
   const [err, setErr] = useState<unknown>(null);
   const [ctx, setCtx] = useState<EngineContext | null>(null);
   const [validity, setValidity] = useState(30);
+  const [discount, setDiscount] = useState<number | null>(null);
+  const [discountReason, setDiscountReason] = useState('');
   const [issued, setIssued] = useState<{ report: string; hash: string } | null>(null);
   const [quoteKey, setQuoteKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -203,7 +205,11 @@ export function SurveyWizard() {
           <h2>{t('survey.steps.7')}</h2>
           <div className="card">
             <NumberInput label={t('survey.quote.validity')} min={1} max={90} value={validity} onChange={(v) => setValidity(v ?? 30)} />
-            <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { const q = await service.issueQuote(id, validity); setIssued({ report: q.snapshot.report_id, hash: q.content_hash }); setQuoteKey((k) => k + 1); lead.reload(); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.quote.issue')}</button>
+            <div className="row">
+              <NumberInput label={t('survey.quote.discount')} min={0} step={100000} value={discount} onChange={setDiscount} hint={t('survey.quote.discountHint')} />
+              {(discount ?? 0) > 0 && <TextInput label={t('survey.quote.discountReason')} value={discountReason} onChange={setDiscountReason} required />}
+            </div>
+            <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { const q = await service.issueQuote(id, validity, undefined, (discount ?? 0) > 0 ? { vnd: Math.round(discount ?? 0), reason: discountReason } : null); setIssued({ report: q.snapshot.report_id, hash: q.content_hash }); setQuoteKey((k) => k + 1); lead.reload(); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.quote.issue')}</button>
             {issued && <p className="alert ok" role="status">{t('survey.quote.issued', { report: issued.report, hash: issued.hash.slice(0, 16) + '…' })}</p>}
             <QuoteVersions leadId={id} refreshKey={quoteKey} />
           </div>

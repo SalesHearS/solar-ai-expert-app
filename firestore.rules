@@ -255,7 +255,11 @@ service cloud.firestore {
       }
       match /settings/{settingId} {
         allow read: if isMember(t);
-        allow write: if hasRole(t, ['admin']);
+        allow write: if hasRole(t, ['admin'])
+          || (settingId == 'commercial_policy' && hasRole(t, ['cfo'])
+              && request.resource.data.set_by == uid() && request.resource.data.demo == false
+              && request.resource.data.max_discount_pct is number && request.resource.data.max_discount_pct >= 0 && request.resource.data.max_discount_pct <= 50
+              && request.resource.data.min_margin_pct is number && request.resource.data.min_margin_pct >= -20 && request.resource.data.min_margin_pct <= 80);
       }
     }
 

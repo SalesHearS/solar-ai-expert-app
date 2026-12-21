@@ -62,7 +62,8 @@ async function rateLimit(tenantId: string, uid: string, action: string, max: num
 export const issueQuote = onCall({ enforceAppCheck: false }, async (req) => {
   const { uid, tenantId, member } = await memberOf(req);
   if (!['sales', 'manager', 'admin'].includes(member.role)) throw new HttpsError('permission-denied', 'Your role cannot issue quotes.');
-  const { leadId, validityDays } = (req.data ?? {}) as { leadId?: string; validityDays?: number };
+  const { leadId, validityDays, discount } = (req.data ?? {}) as { leadId?: string; validityDays?: number; discount?: { vnd?: unknown; reason?: unknown } | null };
+  const disc = discount && typeof discount === 'object' ? { vnd: Number(discount.vnd ?? 0), reason: typeof discount.reason === 'string' ? discount.reason.slice(0, 300) : '' } : null;
   if (typeof leadId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(leadId)) throw new HttpsError('invalid-argument', 'leadId required.');
   const lead = await store.get<Lead>(`tenants/${tenantId}/leads/${leadId}`);
   if (!lead) throw new HttpsError('not-found', 'Lead not found.');
@@ -71,7 +72,7 @@ export const issueQuote = onCall({ enforceAppCheck: false }, async (req) => {
   // Finance assumptions and discounts come from CFO-managed tenant settings, never from the client.
   const settings = (await store.get<{ finance?: Partial<FinanceAssumptions> }>(`tenants/${tenantId}/settings/finance`))?.finance ?? {};
   try {
-    return await serverIssueQuote(store, { tenantId, leadId, actor: { uid, displayName: member.display_name, role: member.role }, now: new Date().toISOString(), validityDays: Math.min(90, Math.max(1, Number(validityDays) || 30)), finance: { ...DEFAULT_FINANCE, ...settings }, temps: DEFAULT_TEMPS, allowDemo: allowDemo() });
+    return await serverIssueQuote(store, { tenantId, leadId, actor: { uid, displayName: member.display_name, role: member.role }, now: new Date().toISOString(), validityDays: Math.min(90, Math.max(1, Number(validityDays) || 30)), finance: { ...DEFAULT_FINANCE, ...settings }, temps: DEFAULT_TEMPS, allowDemo: allowDemo(), discount: disc });
   } catch (e) {
     if (e instanceof QuoteBlockedError) throw new HttpsError('failed-precondition', e.message, { reasons: e.reasons });
     logger.error('issueQuote failed', { tenantId, leadId, err: e instanceof Error ? e.message : String(e) });

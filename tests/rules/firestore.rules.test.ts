@@ -234,6 +234,18 @@ describe('document sync records and storage settings', () => {
   });
 });
 
+describe('CFO commercial policy', () => {
+  it('ALLOW the CFO to set valid thresholds as themself; DENY sales, forged setters, DEMO flags and out-of-range values', async () => {
+    const pol = (extra: Record<string, unknown> = {}) => ({ max_discount_pct: 5, min_margin_pct: 12, version: now, demo: false, set_by: 'cfo', set_at: now, ...extra });
+    await assertSucceeds(setDoc(doc(as('cfo'), `tenants/${T1}/settings/commercial_policy`), pol()));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/settings/commercial_policy`), pol({ set_by: 'salesA' })));
+    await assertFails(setDoc(doc(as('cfo'), `tenants/${T1}/settings/commercial_policy`), pol({ set_by: 'admin' })));
+    await assertFails(setDoc(doc(as('cfo'), `tenants/${T1}/settings/commercial_policy`), pol({ demo: true })));
+    await assertFails(setDoc(doc(as('cfo'), `tenants/${T1}/settings/commercial_policy`), pol({ max_discount_pct: 80 })));
+    await assertFails(setDoc(doc(as('cfo'), `tenants/${T1}/settings/document_storage`), { provider: 'gdrive' }));
+  });
+});
+
 describe('dispute cases', () => {
   const hash = 'a'.repeat(64);
   const dispute = (extra: Record<string, unknown> = {}) => ({ id: 'D1', tenant_id: T1, subject: { type: 'task', id: 'TK3', title: 'x' }, parties: ['mgr', 'salesA'], raised_by: 'salesA', reason: 'Evidence was ignored by reviewer', status: 'open', frozen_evidence: { a: 1 }, evidence_hash: hash, reviewer_uid: null, decision: null, appeal: null, appeal_reviewer_uid: null, appeal_decision: null, history: [{ at: now, by: 'salesA', action: 'opened', note: null }], created_at: now, created_by: 'salesA', updated_at: now, updated_by: 'salesA', schema_version: 1, ...extra });

@@ -3,9 +3,12 @@
  * server-side in Firebase mode) and routes trusted operations (quote issue, reminders, audit) to the server.
  */
 import type { DocStore } from './store';
-import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, serverSyncLeadDocuments, loadStorageSettings, type DocSyncResult, type DocumentStorageSettings, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, serverSyncLeadDocuments, loadStorageSettings, loadCommercialPolicy, type DiscountRequest, type DocSyncResult, type DocumentStorageSettings, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
 import { dispatchOutbox, parseMentions, SimulatedAdapter, type DispatchResult, type OutboxMessage } from '../domain/notify';
 import { SimulatedStorage, type DocSyncRecord } from '../domain/docsync';
+import { validatePolicy, type CommercialCheck, type CommercialPolicy } from '../domain/commercial';
+
+export interface ApprovalRecord { id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null; policy_check?: CommercialCheck; discount_vnd?: number; discount_reason?: string | null }
 import type { PdfFonts } from '../domain/pdf';
 import { bucketByDue, openTask } from '../domain/crm';
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
@@ -26,7 +29,7 @@ export interface Session { uid: string; tenantId: string; role: Role; displayNam
 
 /** Server calls: DEMO runs them in-browser, Firebase calls HTTPS callable functions. */
 export interface ServerApi {
-  issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions): Promise<QuoteVersion>;
+  issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions, discount?: DiscountRequest | null): Promise<QuoteVersion>;
   runReminders(): Promise<ReminderRunResult>;
   /** DEMO writes audit locally; in Firebase mode audit is written by Firestore triggers, so this is a no-op. */
   audit(e: { action: string; entity: string; entity_id: string; before?: unknown; after?: unknown; reason?: string | null }): Promise<void>;
@@ -56,9 +59,9 @@ export const demoStorage = [new SimulatedStorage('gdrive'), new SimulatedStorage
 
 export function demoServerApi(store: DocStore, session: () => Session, clock: () => string, opts: { fonts?: () => Promise<PdfFonts> } = {}): ServerApi {
   return {
-    issueQuote: (leadId, validityDays, finance) => {
+    issueQuote: (leadId, validityDays, finance, discount) => {
       const s = session();
-      return serverIssueQuote(store, { tenantId: s.tenantId, leadId, actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock(), validityDays, finance, temps: DEFAULT_TEMPS, allowDemo: true });
+      return serverIssueQuote(store, { tenantId: s.tenantId, leadId, actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock(), validityDays, finance, temps: DEFAULT_TEMPS, allowDemo: true, discount: discount ?? null });
     },
     runReminders: () => serverRunReminders(store, session().tenantId, clock()),
     audit: async (e) => { const s = session(); await writeAudit(store, { id: uuid(), tenant_id: s.tenantId, at: clock(), actor_uid: s.uid, request_id: uuid(), ...e }); },
@@ -288,8 +291,8 @@ export class SalesService {
   }
 
   // ---------- quotes ----------
-  async issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions = DEFAULT_FINANCE): Promise<QuoteVersion> {
-    const qv = await this.server.issueQuote(leadId, validityDays, finance);
+  async issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions = DEFAULT_FINANCE, discount: DiscountRequest | null = null): Promise<QuoteVersion> {
+    const qv = await this.server.issueQuote(leadId, validityDays, finance, discount);
     await this.advanceTo(leadId, 'quoted');
     await this.addActivity(leadId, 'quote_issued', `Quote ${qv.snapshot.report_id} issued (SHA-256 ${qv.content_hash.slice(0, 12)}…)`, true);
     return qv;
@@ -298,13 +301,31 @@ export class SalesService {
     await this.requireLead(leadId);
     return (await this.store.list<QuoteVersion>(`${this.tp}/quotes/${leadId}/versions`)).sort((a, b) => b.snapshot.version - a.snapshot.version);
   }
-  async listApprovals(): Promise<Array<{ id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null }>> {
+  async getCommercialPolicy(): Promise<CommercialPolicy | null> {
+    return loadCommercialPolicy(this.store, this.session.tenantId);
+  }
+  /** CFO or admin: set the discount/margin thresholds above which a quote needs the CFO. */
+  async setCommercialPolicy(p: { max_discount_pct: number; min_margin_pct: number }): Promise<CommercialPolicy> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin can set the commercial approval policy.');
+    const issues = validatePolicy(p);
+    if (issues.length) throw new Error(issues.join(' '));
+    const before = await this.getCommercialPolicy();
+    const now = this.clock();
+    const next: CommercialPolicy = { max_discount_pct: p.max_discount_pct, min_margin_pct: p.min_margin_pct, version: now, demo: false, set_by: this.session.uid, set_at: now };
+    await this.store.set(`${this.tp}/settings/commercial_policy`, next);
+    await this.server.audit({ action: 'settings.commercial_policy', entity: 'settings', entity_id: 'commercial_policy', before, after: next });
+    return next;
+  }
+  async listApprovals(): Promise<ApprovalRecord[]> {
     return this.store.list(`${this.tp}/approvals`);
   }
   async decideApproval(id: string, kind: 'commercial' | 'technical', approve: boolean, note: string): Promise<void> {
     const allowed = kind === 'commercial' ? 'cfo' : 'engineer';
     if (this.session.role !== allowed) throw new Error(`Only the ${allowed.toUpperCase()} can decide a ${kind} approval.`);
     if (note.trim().length < 3) throw new Error('A decision note is required.');
+    const cur = await this.store.get<ApprovalRecord>(`${this.tp}/approvals/${id}`);
+    if (!cur || cur.kind !== kind) throw new Error('Approval not found.');
+    if (cur.status !== 'pending') throw new Error('This approval is already decided.');
     const patch = { status: approve ? 'approved' : 'rejected', decided_by: this.session.uid, decided_at: this.clock(), decision_note: note.trim(), ...this.stamp() };
     await this.store.update(`${this.tp}/approvals/${id}`, patch);
     await this.server.audit({ action: `approval.${patch.status}`, entity: 'approval', entity_id: id, after: patch });

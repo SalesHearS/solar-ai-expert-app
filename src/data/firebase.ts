@@ -70,7 +70,7 @@ export function watchAuth(cb: (u: User | null) => void): () => void {
 export function firebaseServerApi(): ServerApi {
   const { fns } = getFirebase();
   return {
-    issueQuote: async (leadId, validityDays, finance) => (await httpsCallable<unknown, QuoteVersion>(fns, 'issueQuote')({ leadId, validityDays, finance })).data,
+    issueQuote: async (leadId, validityDays, finance, discount) => (await httpsCallable<unknown, QuoteVersion>(fns, 'issueQuote')({ leadId, validityDays, finance, discount: discount ?? null })).data,
     runReminders: async () => (await httpsCallable<unknown, ReminderRunResult>(fns, 'runRemindersNow')({})).data,
     audit: async () => { /* written server-side by Firestore triggers */ },
     onEvent: async () => { /* notification fan-out runs in Firestore triggers */ },

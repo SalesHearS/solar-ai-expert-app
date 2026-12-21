@@ -41,6 +41,8 @@ export async function seedDemo(store: DocStore, now: string): Promise<void> {
     zalo: { ...DEFAULT_ROUTES.zalo, enabled: true, simulated: true, sales_group_id: 'SIMULATED-zalo-sales-group' },
   });
   // DEMO only: file documents to a SIMULATED Google Drive (switchable to simulated OneDrive by an admin).
+  // DEMO thresholds for showing the flow only; the real numbers come from the CFO.
+  await store.set(`tenants/${DEMO_TENANT}/settings/commercial_policy`, { max_discount_pct: 5, min_margin_pct: 10, version: 'DEMO-1', demo: true, set_by: 'demo-seed', set_at: '2026-12-21T00:00:00.000Z' });
   await store.set(`tenants/${DEMO_TENANT}/settings/document_storage`, { provider: 'gdrive', simulated: true, root_folder_name: 'Solar AI Expert (DEMO)' });
 }
 

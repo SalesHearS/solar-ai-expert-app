@@ -427,5 +427,18 @@ export const en = {
   'docs.root': 'Root folder name',
   'docs.save': 'Save storage settings',
   'docs.saved': 'Document storage settings saved.',
+  'survey.quote.discount': 'Discount (VND, optional)',
+  'survey.quote.discountHint': 'Applies to every option. Above the CFO limit, or if margin falls below the floor, the quote waits for CFO approval.',
+  'survey.quote.discountReason': 'Reason for the discount',
+  'policy.title': 'Commercial approval policy (CFO)',
+  'policy.note': 'Quotes whose discount or margin is outside these limits wait for CFO approval; inside them, commercial approval is recorded as approved by policy.',
+  'policy.none': 'No policy set: every quote needs CFO approval.',
+  'policy.demo': 'DEMO thresholds for showing the flow only, not company policy.',
+  'policy.maxDiscount': 'Max discount without CFO (%)',
+  'policy.minMargin': 'Min margin without CFO (% of net revenue)',
+  'policy.save': 'Save policy',
+  'policy.saved': 'Policy saved.',
+  'approvals.policyReasons': 'Why the CFO is needed',
+  'approvals.discount': 'Discount requested',
 } as const;
 export type MessageKey = keyof typeof en;

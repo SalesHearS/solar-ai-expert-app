@@ -84,3 +84,36 @@ export function StorageSettingsCard() {
     </section>
   );
 }
+
+/** CFO/admin: discount and margin thresholds above which quotes need the CFO. */
+export function CommercialPolicyCard() {
+  const { service, session } = useApp();
+  const cur = useAsync(() => service.getCommercialPolicy(), [service]);
+  const [disc, setDisc] = useState<string | null>(null);
+  const [margin, setMargin] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  if (!['cfo', 'admin'].includes(session.role) || cur.loading) return null;
+  const p = cur.data;
+  const d = disc ?? (p ? String(p.max_discount_pct) : '');
+  const m = margin ?? (p ? String(p.min_margin_pct) : '');
+  const save = async () => {
+    setErr(null); setSaved(false);
+    try { await service.setCommercialPolicy({ max_discount_pct: Number(d), min_margin_pct: Number(m) }); setSaved(true); cur.reload(); } catch (e) { setErr(e); }
+  };
+  return (
+    <section className="card">
+      <h2>{t('policy.title')}</h2>
+      <p className="muted">{t('policy.note')}</p>
+      {!p && <p className="alert warn">{t('policy.none')}</p>}
+      {p?.demo && <p className="alert warn">{t('policy.demo')}</p>}
+      <ErrorBox error={err} />
+      <div className="row">
+        <label>{t('policy.maxDiscount')}<input inputMode="decimal" value={d} onChange={(e) => setDisc(e.target.value)} /></label>
+        <label>{t('policy.minMargin')}<input inputMode="decimal" value={m} onChange={(e) => setMargin(e.target.value)} /></label>
+        <button className="primary" onClick={save}>{t('policy.save')}</button>
+      </div>
+      {saved && <p role="status">{t('policy.saved')}</p>}
+    </section>
+  );
+}
