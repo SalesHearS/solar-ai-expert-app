@@ -18,6 +18,9 @@ npm ci
 npm run dev          # http://localhost:5173 — sign in with a DEMO user (role selectable)
 ```
 
+`ARTIFACT=1 npx vite build` produces a self-contained DEMO preview (relative paths, in-memory routing, no service worker)
+for static hosting inside sandboxed frames.
+
 Leave `VITE_FIREBASE_API_KEY` empty and the app runs in **DEMO mode**: data stays in this browser
 (`localStorage`), server logic runs in-browser, and every screen and PDF carries a DEMO label.
 

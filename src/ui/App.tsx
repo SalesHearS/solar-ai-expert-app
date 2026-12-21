@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { t } from '../i18n';
 import { AppContext, type AppCtx } from './AppContext';
 import { LocalStore, type DocStore } from '../data/store';
@@ -18,6 +18,13 @@ import { AuditPage } from './pages/AuditPage';
 const FirebaseGate = lazy(() => import('./FirebaseGate').then((m) => ({ default: m.FirebaseGate })));
 
 const DEMO_USER_KEY = 'solar-ai-expert-demo-user';
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter;
+/** sessionStorage can be missing or throw in sandboxed frames; the app must still work. */
+const sess = {
+  get: (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+  del: (k: string) => { try { sessionStorage.removeItem(k); } catch { /* ignore */ } },
+};
 
 export function App({ store: injected, clock }: { store?: DocStore; clock?: () => string } = {}) {
   if (firebaseEnabled && !injected) return <Suspense fallback={<p>{t('app.loading')}</p>}><FirebaseGate render={(ctx) => <Shell ctx={ctx} />} /></Suspense>;
@@ -28,14 +35,14 @@ function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clo
   const store = useMemo(() => injected ?? new LocalStore(), [injected]);
   const now = useMemo(() => clock ?? (() => new Date().toISOString()), [clock]);
   const [ready, setReady] = useState(false);
-  const [uid, setUid] = useState<string | null>(() => (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_USER_KEY) : null));
+  const [uid, setUid] = useState<string | null>(() => sess.get(DEMO_USER_KEY));
   useEffect(() => { void seedDemo(store, now()).then(() => setReady(true)); }, [store, now]);
   const ctx = useMemo<AppCtx | null>(() => {
     const u = DEMO_USERS.find((x) => x.uid === uid);
     if (!u) return null;
     const session: Session = { uid: u.uid, tenantId: DEMO_TENANT, role: u.role, displayName: u.name, email: `${u.uid}@demo.invalid` };
     const service = new SalesService(store, session, demoServerApi(store, () => session, now), now);
-    return { service, session, mode: 'demo', signOut: () => { sessionStorage.removeItem(DEMO_USER_KEY); setUid(null); } };
+    return { service, session, mode: 'demo', signOut: () => { sess.del(DEMO_USER_KEY); setUid(null); } };
   }, [uid, store, now]);
   if (!ready) return <p>{t('app.loading')}</p>;
   if (!ctx) {
@@ -49,7 +56,7 @@ function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clo
             <p>{t('auth.demoIntro')}</p>
             <div className="actions">
               {DEMO_USERS.map((u) => (
-                <button key={u.uid} className="primary" onClick={() => { sessionStorage.setItem(DEMO_USER_KEY, u.uid); setUid(u.uid); }}>
+                <button key={u.uid} className="primary" onClick={() => { sess.set(DEMO_USER_KEY, u.uid); setUid(u.uid); }}>
                   {t('auth.demoAs', { name: u.name, role: t(`role.${u.role}`) })}
                 </button>
               ))}
@@ -66,7 +73,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
   const r = ctx.session.role;
   return (
     <AppContext.Provider value={ctx}>
-      <BrowserRouter>
+      <Router>
         {ctx.mode === 'demo' && <div className="demo-banner" role="note">{t('app.demoBanner')}</div>}
         <header className="topbar">
           <span className="brand">{t('app.name')}</span>
@@ -96,7 +103,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="*" element={<Navigate to="/leads" replace />} />
           </Routes>
         </main>
-      </BrowserRouter>
+      </Router>
     </AppContext.Provider>
   );
 }

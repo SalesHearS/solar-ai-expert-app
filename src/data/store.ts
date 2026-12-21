@@ -22,15 +22,21 @@ function matches(doc: Record<string, unknown>, f: Filter): boolean {
   return Array.isArray(f.value) && f.value.includes(v);
 }
 
+function defaultStorage(): Storage | null {
+  try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
+}
+
 /** Browser-local store for DEMO mode. Data never leaves the device. */
 export class LocalStore implements DocStore {
   readonly mode = 'demo' as const;
   private cache: Record<string, unknown>;
-  constructor(private key = 'solar-ai-expert-demo-v1', private storage: Storage | null = typeof localStorage === 'undefined' ? null : localStorage) {
-    const raw = this.storage?.getItem(key);
-    this.cache = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  constructor(private key = 'solar-ai-expert-demo-v1', private storage: Storage | null = defaultStorage()) {
+    let raw: string | null = null;
+    try { raw = this.storage?.getItem(key) ?? null; } catch { this.storage = null; }
+    try { this.cache = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}; } catch { this.cache = {}; }
   }
-  private persist() { this.storage?.setItem(this.key, JSON.stringify(this.cache)); }
+  /** Storage may be unavailable (private mode, sandboxed frames, quota); DEMO data then lives in memory only. */
+  private persist() { try { this.storage?.setItem(this.key, JSON.stringify(this.cache)); } catch { /* in-memory only */ } }
   async get<T>(path: string): Promise<T | null> {
     const v = this.cache[path];
     return v === undefined ? null : (structuredClone(v) as T);

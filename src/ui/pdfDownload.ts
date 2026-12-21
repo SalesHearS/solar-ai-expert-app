@@ -3,7 +3,7 @@ import type { QuoteVersion } from '../domain/quote';
 
 let fonts: Promise<{ regular: Uint8Array; bold: Uint8Array }> | null = null;
 function loadFonts() {
-  fonts ??= Promise.all(['/fonts/DejaVuSans.ttf', '/fonts/DejaVuSans-Bold.ttf'].map(async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer()))).then(([regular, bold]) => ({ regular: regular!, bold: bold! }));
+  fonts ??= Promise.all(['fonts/DejaVuSans.ttf', 'fonts/DejaVuSans-Bold.ttf'].map(async (u) => new Uint8Array(await (await fetch(import.meta.env.BASE_URL + u)).arrayBuffer()))).then(([regular, bold]) => ({ regular: regular!, bold: bold! }));
   return fonts;
 }
 

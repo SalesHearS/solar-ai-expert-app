@@ -2,10 +2,15 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// ARTIFACT=1 builds a self-contained DEMO preview (relative paths, in-memory routing, no service worker).
+const artifact = process.env.ARTIFACT === '1';
+
 export default defineConfig({
+  base: artifact ? './' : '/',
+  define: artifact ? { 'import.meta.env.VITE_ROUTER': JSON.stringify('memory') } : {},
   plugins: [
     react(),
-    VitePWA({
+    !artifact && VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg'],
       manifest: {

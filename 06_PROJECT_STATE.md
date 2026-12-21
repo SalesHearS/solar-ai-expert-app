@@ -45,7 +45,9 @@ GitHub Actions: run 50848565744 (commit 1e8fbf0) — lint, typecheck, 95 tests, 
 tests, restore drill and build all PASS on GitHub's runner; e2e FAILED to start (preview server host).
 Fixed in d32b0df. **Run 50850056547 (commit d32b0df): every CI step PASS on GitHub**, including Playwright e2e 4/4 (sales flow + role navigation at 360×800 and 1440×900, with no-horizontal-overflow and 44 px tap-target assertions), secret scan and production dependency audit.
 
-Working URL: none (no Firebase project yet). DEMO runs locally with `npm ci && npm run dev`.
+Working URL: none in Firebase (no project yet). DEMO preview (synthetic data, browser-only, owner-private link):
+https://claude.ai/artifact/SPKw3DDxnDipj1HvhMY76p — built with `ARTIFACT=1 npx vite build`; PDF download and
+service worker are disabled by the preview frame. Locally: `npm ci && npm run dev`.
 
 ## In progress
 Milestone: M7 complete except deployment (blocked on credentials).
