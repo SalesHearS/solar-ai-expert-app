@@ -60,7 +60,7 @@ Fixed in d32b0df. **Run 50850056547 (commit d32b0df): every CI step PASS on GitH
 
 Engine/CRM phase on GitHub: run 50860503687 (commit f2adf81) every step PASS, including e2e 6/6 (sales flow, role
 navigation and the manager CRM flow: sample pipeline, dashboard, kanban, inbox, outbox, at both viewports with
-overflow and 44 px tap-target checks). Later commits are listed with their CI result in the git history.
+overflow and 44 px tap-target checks). Docs + trigger-test commit f4e1330: run 50862185345 PASS (all steps).
 
 Working URL: none in Firebase (no project yet). DEMO preview (synthetic data, browser-only, owner-private link):
 https://claude.ai/artifact/SPKw3DDxnDipj1HvhMY76p — built with `ARTIFACT=1 npx vite build`; PDF download and
