@@ -30,9 +30,11 @@ export function PipelinePage() {
       <ErrorBox error={data.error ?? err} />
       <div className="card row" role="search">
         <TextInput label={t('pipeline.search')} value={f.q ?? ''} onChange={(v) => setF({ ...f, q: v })} hint={t('pipeline.searchHint')} />
+        <details className="filters"><summary>{t('pipeline.filters')}</summary><div className="row">
         {seesAll && <Select label={t('leads.owner')} value={f.ownerUid ?? ''} onChange={(v) => setF({ ...f, ownerUid: v || null })} options={[{ value: '', label: t('pipeline.allOwners') }, ...(data.data?.members ?? []).filter((m) => ['sales', 'manager'].includes(m.role)).map((m) => ({ value: m.uid, label: m.display_name }))]} />}
         <Select label={t('leads.source')} value={f.source ?? ''} onChange={(v) => setF({ ...f, source: v || null })} options={[{ value: '', label: t('pipeline.allSources') }, ...sources.map((s) => ({ value: s, label: s }))]} />
         <Select label={t('pipeline.followup')} value={f.followup ?? ''} onChange={(v) => setF({ ...f, followup: (v || null) as LeadFilter['followup'] })} options={[{ value: '', label: t('pipeline.any') }, { value: 'overdue', label: t('pipeline.overdue') }, { value: 'today', label: t('pipeline.today') }, { value: 'none', label: t('pipeline.noFollowup') }]} />
+        </div></details>
       </div>
       <div className="board" aria-label={t('pipeline.title')}>
         {board.map((col) => (

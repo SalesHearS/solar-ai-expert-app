@@ -89,3 +89,13 @@ table.sens th:first-child, table.sens td:first-child { text-align: left; }
 details > summary { padding: 11px 0; cursor: pointer; min-height: 44px; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 pre.evidence { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; background: var(--bg); padding: 8px; border-radius: 6px; max-height: 260px; overflow: auto; }
+
+/* Mobile: one scrollable row of navigation instead of four wrapped rows */
+@media (max-width: 719px) {
+  .topbar nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; order: 3; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .topbar nav a, .topbar nav button { white-space: nowrap; flex: 0 0 auto; }
+}
+.scroll-x table { min-width: 560px; }
+.scroll-x th, .scroll-x td { white-space: nowrap; }
+table.sens.funnel td:first-child { white-space: nowrap; }
+.tile strong { overflow-wrap: normal; word-break: keep-all; }

@@ -3,6 +3,7 @@ import type { DocStore } from './store';
 import type { Consent, LeadStatus, Member, Role } from '../domain/types';
 import { DEFAULT_ROUTES } from '../domain/notify';
 import { emptySurvey, type Survey } from '../domain/survey';
+import { localDate } from '../engine/time';
 import { SalesService, demoServerApi, type Session } from './service';
 import { DEMO_BESS, DEMO_BOS_SKU, DEMO_INVERTERS, DEMO_MODULES, DEMO_MOUNTING_SKU, DEMO_PRICEBOOK, DEMO_TARIFFS, demoYield } from '../fixtures/demo';
 import type { CatalogDoc, PricebookDoc, TariffDoc } from '../domain/server';
@@ -83,7 +84,7 @@ export async function seedSamplePipeline(store: DocStore, now: () => string): Pr
   const mgr = svc('demo-manager');
   const leads = await mgr.listLeads();
   const hoa = leads.find((l) => l.customer_name.startsWith('Nguyễn Thị Hoa'))!;
-  const today = now().slice(0, 10);
+  const today = localDate(now());
   const t1 = await mgr.createTask({ title: 'Confirm roof structure photos (sample)', assignee_uid: 'demo-engineer', due_local_date: today, priority: 'high', lead_id: hoa.id, checklist: ['Rafter spacing', 'Roof sheet condition'] });
   await svc('demo-engineer').addTaskComment(t1.id, 'On it; @Demo Manager I will visit tomorrow morning.');
   await mgr.createTask({ title: 'Call back about financing (sample)', assignee_uid: 'demo-sales-1', due_local_date: '2026-01-05', priority: 'normal', lead_id: hoa.id, checklist: [] });

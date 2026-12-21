@@ -276,6 +276,7 @@ export const en = {
   'nav.pipeline': 'Pipeline',
   'pipeline.title': 'Pipeline',
   'pipeline.search': 'Search',
+  'pipeline.filters': 'Filters: owner, source, follow-up',
   'pipeline.searchHint': 'Name, phone, e-mail, address or notes (accents optional)',
   'pipeline.allOwners': 'All owners',
   'pipeline.allSources': 'All sources',

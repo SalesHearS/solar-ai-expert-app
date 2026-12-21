@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import { useApp } from '../AppContext';
 import { useAsync } from '../useAsync';
 import { ErrorBox } from '../components';
-import { statusLabel, vnd } from '../format';
+import { statusLabel, vnd, vndCompact } from '../format';
 import { computeKpis, kpisByRep } from '../../domain/crm';
 import { seedSamplePipeline } from '../../data/demoSeed';
 
@@ -13,6 +13,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 export function DashboardPage() {
   const { service, session, mode } = useApp();
   const data = useAsync(() => service.crmData(), [service]);
+  const seeded = useAsync(() => service.store.get(`tenants/${service.session.tenantId}/settings/sample_pipeline`).catch(() => null), [service, data.data]);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const now = new Date().toISOString();
@@ -24,7 +25,7 @@ export function DashboardPage() {
     <>
       <h1>{t('dash.title')}</h1>
       <ErrorBox error={data.error ?? err} />
-      {mode === 'demo' && ['manager', 'admin'].includes(session.role) && (
+      {mode === 'demo' && ['manager', 'admin'].includes(session.role) && !seeded.data && !seeded.loading && (
         <div className="card">
           <p className="muted">{t('dash.samplesIntro')}</p>
           <button onClick={() => void loadSamples()} disabled={busy}>{busy ? t('app.loading') : t('dash.loadSamples')}</button>
@@ -34,15 +35,15 @@ export function DashboardPage() {
         <>
           <div className="tiles">
             <div className="tile card"><span className="muted">{t('dash.openLeads')}</span><strong>{k.open}</strong><span className="muted">{t('dash.ofTotal', { n: k.leads })}</span></div>
-            <div className="tile card"><span className="muted">{t('dash.quotedValue')}</span><strong>{vnd(k.quotedValueVnd)}</strong><span className="muted">{t('dash.quotedLeads', { n: k.quotedLeads })}</span></div>
-            <div className="tile card"><span className="muted">{t('dash.openPipeline')}</span><strong>{vnd(k.openPipelineValueVnd)}</strong></div>
+            <div className="tile card"><span className="muted">{t('dash.quotedValue')}</span><strong title={vnd(k.quotedValueVnd)}>{vndCompact(k.quotedValueVnd)}</strong><span className="muted">{t('dash.quotedLeads', { n: k.quotedLeads })}</span></div>
+            <div className="tile card"><span className="muted">{t('dash.openPipeline')}</span><strong title={vnd(k.openPipelineValueVnd)}>{vndCompact(k.openPipelineValueVnd)}</strong></div>
             <div className="tile card"><span className="muted">{t('dash.winRate')}</span><strong>{pct(k.winRatePct)}</strong><span className="muted">{t('dash.wonLost', { won: k.won, lost: k.lost })}</span></div>
             <div className={`tile card${k.overdueFollowups ? ' warn' : ''}`}><span className="muted">{t('dash.followupsOverdue')}</span><strong>{k.overdueFollowups}</strong><span className="muted">{t('dash.dueToday', { n: k.dueTodayFollowups })}</span></div>
             <div className={`tile card${k.overdueTasks ? ' warn' : ''}`}><span className="muted">{t('dash.tasksOverdue')}</span><strong>{k.overdueTasks}</strong></div>
           </div>
           <div className="card">
             <h2>{t('dash.funnel')}</h2>
-            <table className="sens">
+            <table className="sens funnel">
               <thead><tr><th>{t('dash.stage')}</th><th>{t('dash.reached')}</th><th>{t('dash.share')}</th><th>{t('dash.fromPrevious')}</th></tr></thead>
               <tbody>
                 {k.funnel.map((f, i) => (
