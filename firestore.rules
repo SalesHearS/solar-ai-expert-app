@@ -73,13 +73,16 @@ service cloud.firestore {
           && (request.resource.data.status != 'disqualified' || (request.resource.data.disqualification_reason is string && request.resource.data.disqualification_reason.size() >= 3))
           && (request.resource.data.status != 'lost' || (request.resource.data.lost_reason is string && request.resource.data.lost_reason.size() >= 3))
           // closed leads can only be reopened by a manager
-          && (!(resource.data.status in ['won', 'lost', 'disqualified']) || request.resource.data.status == resource.data.status || isManager(t));
+          && (!(resource.data.status in ['won', 'lost', 'disqualified']) || request.resource.data.status == resource.data.status || isManager(t))
+          // status history is append-only
+          && request.resource.data.get('status_history', []).size() >= resource.data.get('status_history', []).size();
         allow delete: if false;
 
         // Append-only activity history.
         match /activities/{activityId} {
           allow read: if leadAccess(t, leadId);
-          allow create: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && stampedCreate(t) && request.resource.data.lead_id == leadId;
+          allow create: if leadAccess(t, leadId) && hasRole(t, ['sales', 'engineer', 'manager', 'admin']) && stampedCreate(t) && request.resource.data.lead_id == leadId
+            && request.resource.data.get('mentions', []) is list && request.resource.data.get('mentions', []).size() <= 20;
           allow update, delete: if false;
         }
         match /followups/{followupId} {
@@ -136,8 +139,31 @@ service cloud.firestore {
           // only the creator (or a manager) accepts/rejects, and never their own work
           && (!(request.resource.data.status in ['accepted', 'rejected']) || request.resource.data.status == resource.data.status
               || ((resource.data.creator_uid == uid() || isManager(t)) && resource.data.assignee_uid != uid() && resource.data.status == 'submitted'))
-          && (request.resource.data.status != 'submitted' || request.resource.data.evidence.size() > 0);
+          && (request.resource.data.status != 'submitted' || request.resource.data.evidence.size() > 0)
+          // hand-over: the new assignee must be a member, and accepted/cancelled tasks cannot be reassigned
+          && (unchanged(['assignee_uid']) || (exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid))
+              && resource.data.status in ['open', 'in_progress', 'rejected'] && request.resource.data.status == 'open'));
         allow delete: if false;
+
+        // Comments, hand-over notes and status notes: participants and managers; immutable.
+        match /comments/{commentId} {
+          function task() { return get(/databases/$(database)/documents/tenants/$(t)/tasks/$(taskId)).data; }
+          function participant() { return isMember(t) && (isManager(t) || task().creator_uid == uid() || task().assignee_uid == uid()); }
+          allow read: if participant();
+          allow create: if participant()
+            && request.resource.data.tenant_id == t && request.resource.data.task_id == taskId
+            && request.resource.data.author_uid == uid() && request.resource.data.created_by == uid()
+            && request.resource.data.kind in ['comment', 'handoff', 'status']
+            && request.resource.data.body is string && request.resource.data.body.size() >= 1 && request.resource.data.body.size() <= 4000
+            && request.resource.data.mentions is list && request.resource.data.mentions.size() <= 20;
+          allow update, delete: if false;
+        }
+      }
+
+      // Channel outbox (Telegram/Zalo): server-written only; managers can read it.
+      match /outbox/{messageId} {
+        allow read: if isManager(t);
+        allow write: if false;
       }
 
       // Pricebooks: CFO/admin. Approved pricebooks are immutable except retirement.

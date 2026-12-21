@@ -46,9 +46,11 @@ export interface Lead extends RecordMeta {
   lost_reason: string | null;
   /** Possible duplicates shown to the user at creation; never auto-merged. */
   duplicate_warnings: Array<{ lead_id: string; score: number; reasons: string[] }>;
+  /** Every status the lead has been in, appended on each transition (optional for older records). */
+  status_history?: Array<{ status: LeadStatus; at: string; by: string }>;
 }
 
-export type ActivityKind = 'created' | 'status_changed' | 'note' | 'call' | 'visit' | 'survey_saved' | 'quote_issued' | 'followup_done' | 'task';
+export type ActivityKind = 'created' | 'status_changed' | 'note' | 'call' | 'visit' | 'meeting' | 'message' | 'file' | 'survey_saved' | 'quote_issued' | 'followup_done' | 'task' | 'assignment';
 
 export interface Activity extends RecordMeta {
   lead_id: string;
@@ -57,6 +59,8 @@ export interface Activity extends RecordMeta {
   occurred_at: string;
   /** Activities that restart the routine follow-up clock. */
   eligible_for_followup: boolean;
+  /** Members @mentioned in the summary (resolved uids). Optional for older records. */
+  mentions?: string[];
 }
 
 export type FollowupStatus = 'scheduled' | 'done' | 'cancelled' | 'suppressed';
@@ -74,7 +78,38 @@ export interface Followup extends RecordMeta {
   note: string;
 }
 
-export interface NotificationRecord { id: string; tenant_id: string; idempotency_key: string; followup_id: string; recipient_uid: string; created_at: string; channel: 'in_app' }
+export type NotificationKind = 'followup_due' | 'mention' | 'task_assigned' | 'task_status' | 'task_comment' | 'lead_assigned' | 'quote_issued';
+export interface NotificationRecord {
+  id: string;
+  tenant_id: string;
+  idempotency_key: string;
+  recipient_uid: string;
+  created_at: string;
+  channel: 'in_app';
+  kind?: NotificationKind;
+  title?: string;
+  body?: string;
+  lead_id?: string | null;
+  task_id?: string | null;
+  followup_id?: string | null;
+  read_at?: string | null;
+}
+
+/** Comment on a task (also used for hand-offs and status notes). Immutable once written. */
+export interface TaskComment {
+  id: string;
+  tenant_id: string;
+  task_id: string;
+  author_uid: string;
+  kind: 'comment' | 'handoff' | 'status';
+  body: string;
+  mentions: string[];
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  schema_version: number;
+}
 
 export type TaskStatus = 'open' | 'in_progress' | 'submitted' | 'accepted' | 'rejected' | 'cancelled';
 export interface Task extends RecordMeta {

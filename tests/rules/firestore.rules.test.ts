@@ -157,3 +157,49 @@ describe('quotes, audit, pricebooks, memberships', () => {
     await assertFails(getDoc(doc(as('salesB'), `tenants/${T1}/tasks/TK1`)));
   });
 });
+
+describe('collaboration: task hand-over, comments, outbox, status history', () => {
+  const task = (extra: Record<string, unknown> = {}) => ({ tenant_id: T1, creator_uid: 'mgr', assignee_uid: 'salesA', status: 'in_progress', evidence: [], created_at: now, created_by: 'mgr', updated_at: now, updated_by: 'mgr', schema_version: 1, ...extra });
+  const comment = (author: string, extra: Record<string, unknown> = {}) => ({ id: 'C1', tenant_id: T1, task_id: 'TK2', author_uid: author, kind: 'comment', body: 'Please check @salesB', mentions: ['salesB'], created_at: now, created_by: author, updated_at: now, updated_by: author, schema_version: 1, ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `tenants/${T1}/tasks/TK2`), task());
+      await setDoc(doc(ctx.firestore(), `tenants/${T1}/tasks/TK2/comments/C0`), comment('mgr', { id: 'C0' }));
+      await setDoc(doc(ctx.firestore(), `tenants/${T1}/outbox/O1`), { channel: 'telegram', status: 'pending' });
+    });
+  });
+  it('ALLOW the assignee to hand a task to another member (back to open); DENY handing to a non-member or keeping it in progress', async () => {
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'nobody', status: 'open', updated_by: 'salesA', updated_at: now }));
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', updated_by: 'salesA', updated_at: now }));
+    await assertSucceeds(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', status: 'open', updated_by: 'salesA', updated_at: now }));
+  });
+  it('DENY reassigning by someone outside the task, and reassigning a submitted task', async () => {
+    await assertFails(updateDoc(doc(as('salesB'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', status: 'open', updated_by: 'salesB', updated_at: now }));
+    await assertFails(updateDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK1`), { assignee_uid: 'salesB', status: 'open', updated_by: 'mgr', updated_at: now }));
+  });
+  it('ALLOW participants to comment as themselves; DENY forged author, outsiders, edits and deletes', async () => {
+    await assertSucceeds(setDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2/comments/C1`), comment('salesA')));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2/comments/C2`), comment('mgr', { id: 'C2' })));
+    await assertFails(setDoc(doc(as('salesB'), `tenants/${T1}/tasks/TK2/comments/C3`), comment('salesB', { id: 'C3' })));
+    await assertFails(updateDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK2/comments/C0`), { body: 'edited' }));
+    await assertFails(deleteDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK2/comments/C0`)));
+    await assertSucceeds(getDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2/comments/C0`)));
+    await assertFails(getDoc(doc(as('salesB'), `tenants/${T1}/tasks/TK2/comments/C0`)));
+  });
+  it('DENY clients writing the channel outbox or forging notifications; ALLOW managers to read the outbox', async () => {
+    await assertFails(setDoc(doc(as('mgr'), `tenants/${T1}/outbox/O2`), { channel: 'zalo', status: 'pending' }));
+    await assertFails(getDoc(doc(as('salesA'), `tenants/${T1}/outbox/O1`)));
+    await assertSucceeds(getDoc(doc(as('mgr'), `tenants/${T1}/outbox/O1`)));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/notifications/N9`), { recipient_uid: 'salesB', kind: 'mention' }));
+  });
+  it('DENY rewriting a lead\'s status history', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), `tenants/${T1}/leads/L-A`), { status_history: [{ status: 'new', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }] }); });
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A`), { status_history: [], updated_by: 'salesA', updated_at: now }));
+    await assertSucceeds(updateDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A`), { status: 'qualified', status_history: [{ status: 'new', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }], updated_by: 'salesA', updated_at: now }));
+  });
+  it('activity mentions must be a short list', async () => {
+    const act = (m: unknown) => ({ id: 'A1', tenant_id: T1, lead_id: 'L-A', kind: 'note', summary: 'hi @salesB', occurred_at: now, eligible_for_followup: true, mentions: m, created_at: now, created_by: 'salesA', updated_at: now, updated_by: 'salesA', schema_version: 1 });
+    await assertSucceeds(setDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A/activities/A1`), act(['salesB'])));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A/activities/A2`), act('salesB')));
+  });
+});

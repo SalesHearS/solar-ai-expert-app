@@ -4,6 +4,7 @@ import { GoogleAuthProvider, connectAuthEmulator, getAuth, onAuthStateChanged, s
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
 import type { Session, ServerApi } from './service';
+import type { DispatchResult } from '../domain/notify';
 import type { Member } from '../domain/types';
 import type { QuoteVersion } from '../domain/quote';
 import type { ReminderRunResult } from '../domain/server';
@@ -71,5 +72,7 @@ export function firebaseServerApi(): ServerApi {
     issueQuote: async (leadId, validityDays, finance) => (await httpsCallable<unknown, QuoteVersion>(fns, 'issueQuote')({ leadId, validityDays, finance })).data,
     runReminders: async () => (await httpsCallable<unknown, ReminderRunResult>(fns, 'runRemindersNow')({})).data,
     audit: async () => { /* written server-side by Firestore triggers */ },
+    onEvent: async () => { /* notification fan-out runs in Firestore triggers */ },
+    dispatchOutbox: async () => (await httpsCallable<unknown, DispatchResult>(fns, 'dispatchOutboxNow')({})).data,
   };
 }

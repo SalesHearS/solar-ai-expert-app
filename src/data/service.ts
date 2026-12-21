@@ -3,7 +3,9 @@
  * server-side in Firebase mode) and routes trusted operations (quote issue, reminders, audit) to the server.
  */
 import type { DocStore } from './store';
-import { prepareEngine, serverIssueQuote, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { dispatchOutbox, parseMentions, SimulatedAdapter, type DispatchResult, type OutboxMessage } from '../domain/notify';
+import { bucketByDue, openTask } from '../domain/crm';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
@@ -11,7 +13,7 @@ import { taskTransition } from '../domain/tasks';
 import { uuid } from '../domain/canonical';
 import type { QuoteVersion } from '../domain/quote';
 import type { Survey } from '../domain/survey';
-import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Lead, LeadStatus, Member, Role, Task, TaskStatus } from '../domain/types';
+import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Lead, LeadStatus, Member, NotificationRecord, Role, Task, TaskComment, TaskStatus } from '../domain/types';
 import type { Pricebook } from '../engine/pricebook';
 import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../fixtures/demo';
 import { localDate } from '../engine/time';
@@ -25,11 +27,24 @@ export interface ServerApi {
   runReminders(): Promise<ReminderRunResult>;
   /** DEMO writes audit locally; in Firebase mode audit is written by Firestore triggers, so this is a no-op. */
   audit(e: { action: string; entity: string; entity_id: string; before?: unknown; after?: unknown; reason?: string | null }): Promise<void>;
+  /** DEMO runs the notification trigger logic in-browser; in Firebase mode Firestore triggers do it, so this is a no-op. */
+  onEvent(e: ServerEvent): Promise<void>;
+  /** DEMO delivers the outbox through simulated Telegram/Zalo adapters; Firebase mode uses the scheduled function. */
+  dispatchOutbox(): Promise<DispatchResult>;
 }
+
+export type ServerEvent =
+  | { type: 'activity'; activity: Activity }
+  | { type: 'task_comment'; comment: TaskComment }
+  | { type: 'task_write'; before: Task | null; after: Task }
+  | { type: 'lead_assign'; before: Lead; after: Lead };
 
 export class ValidationError extends Error {
   constructor(public readonly fieldErrors: Record<string, string>) { super(Object.values(fieldErrors).join('; ')); }
 }
+
+/** Simulated channel adapters shared by the DEMO session (no network, no tokens). */
+export const demoAdapters = [new SimulatedAdapter('telegram'), new SimulatedAdapter('zalo')];
 
 export function demoServerApi(store: DocStore, session: () => Session, clock: () => string): ServerApi {
   return {
@@ -39,6 +54,14 @@ export function demoServerApi(store: DocStore, session: () => Session, clock: ()
     },
     runReminders: () => serverRunReminders(store, session().tenantId, clock()),
     audit: async (e) => { const s = session(); await writeAudit(store, { id: uuid(), tenant_id: s.tenantId, at: clock(), actor_uid: s.uid, request_id: uuid(), ...e }); },
+    onEvent: async (e) => {
+      const s = session();
+      if (e.type === 'activity') await serverOnActivity(store, s.tenantId, e.activity, clock());
+      else if (e.type === 'task_comment') await serverOnTaskComment(store, s.tenantId, e.comment, clock());
+      else if (e.type === 'task_write') await serverOnTaskWrite(store, s.tenantId, e.before, e.after, s.uid, clock());
+      else await serverOnLeadAssign(store, s.tenantId, e.before, e.after, s.uid, clock());
+    },
+    dispatchOutbox: () => dispatchOutbox(store, session().tenantId, demoAdapters, clock()),
   };
 }
 
@@ -108,6 +131,7 @@ export class SalesService {
     const lead: Lead = {
       id, ...this.meta(), status: 'new', ...data, ...norm, owner_uid: this.session.uid, assignee_uids: [],
       consent: opts.consent, disqualification_reason: null, lost_reason: null, duplicate_warnings: duplicates,
+      status_history: [{ status: 'new', at: this.clock(), by: this.session.uid }],
     };
     await this.store.create(`${this.tp}/leads/${id}`, lead);
     await this.addActivity(id, 'created', 'Lead created', true);
@@ -132,7 +156,8 @@ export class SalesService {
   async changeStatus(id: string, to: LeadStatus, reason: string | null): Promise<void> {
     const lead = await this.getLead(id);
     if (!lead) throw new Error('Lead not found');
-    const patch = { ...transition(lead, to, this.session.role, reason), ...this.stamp() };
+    const history = [...(lead.status_history ?? [{ status: lead.status, at: lead.created_at, by: lead.created_by }]), { status: to, at: this.clock(), by: this.session.uid }];
+    const patch = { ...transition(lead, to, this.session.role, reason), status_history: history, ...this.stamp() };
     await this.store.update(`${this.tp}/leads/${id}`, patch);
     await this.addActivity(id, 'status_changed', `Status ${lead.status} → ${to}${reason ? `: ${reason}` : ''}`, !['won', 'lost', 'disqualified'].includes(to));
     if (['won', 'lost', 'disqualified'].includes(to)) {
@@ -149,13 +174,20 @@ export class SalesService {
     const header = await this.store.get<QuoteHeader>(`${this.tp}/quotes/${id}`);
     if (header && this.store.mode === 'demo') await this.store.update(`${this.tp}/quotes/${id}`, { owner_uid: ownerUid, assignee_uids: assigneeUids });
     await this.server.audit({ action: 'lead.reassign', entity: 'lead', entity_id: id, before: { owner_uid: before?.owner_uid, assignee_uids: before?.assignee_uids }, after: { owner_uid: ownerUid, assignee_uids: assigneeUids } });
+    const after = await this.store.get<Lead>(`${this.tp}/leads/${id}`);
+    if (before && after) {
+      await this.addActivity(id, 'assignment', `Owner ${before.owner_uid} → ${ownerUid}; team: ${assigneeUids.join(', ') || '—'}`, false);
+      await this.server.onEvent({ type: 'lead_assign', before, after });
+    }
   }
 
   // ---------- activities ----------
-  async addActivity(leadId: string, kind: ActivityKind, summary: string, eligible: boolean): Promise<Activity> {
+  async addActivity(leadId: string, kind: ActivityKind, summary: string, eligible: boolean, opts: { resolveMentions?: boolean } = {}): Promise<Activity> {
     const id = uuid();
-    const a: Activity = { id, ...this.meta(), lead_id: leadId, kind, summary, occurred_at: this.clock(), eligible_for_followup: eligible };
+    const mentions = opts.resolveMentions && summary.includes('@') ? parseMentions(summary, await this.listMembers()).filter((u) => u !== this.session.uid) : [];
+    const a: Activity = { id, ...this.meta(), lead_id: leadId, kind, summary, occurred_at: this.clock(), eligible_for_followup: eligible, ...(mentions.length ? { mentions } : {}) };
     await this.store.create(`${this.tp}/leads/${leadId}/activities/${id}`, a);
+    if (mentions.length) await this.server.onEvent({ type: 'activity', activity: a });
     if (eligible) {
       const fus = await this.listFollowups(leadId);
       for (const r of rebaseRoutine(fus, a.occurred_at, this.clock())) await this.store.update(`${this.tp}/leads/${leadId}/followups/${r.id}`, { ...r.patch, ...this.stamp() });
@@ -281,6 +313,8 @@ export class SalesService {
     const t: Task = { id, ...this.meta(), lead_id: p.lead_id, title: p.title.trim(), creator_uid: this.session.uid, assignee_uid: p.assignee_uid, due_local_date: p.due_local_date, priority: p.priority, status: 'open', checklist: p.checklist.filter((c) => c.trim()).map((text) => ({ text: text.trim(), done: false })), evidence: [], acceptance_note: null, escalated: false };
     await this.store.create(`${this.tp}/tasks/${id}`, t);
     await this.server.audit({ action: 'task.create', entity: 'task', entity_id: id, after: t });
+    if (t.lead_id) await this.addActivity(t.lead_id, 'task', `Task “${t.title}” assigned (due ${t.due_local_date})`, false).catch(() => undefined);
+    await this.server.onEvent({ type: 'task_write', before: null, after: t });
     return t;
   }
   async moveTask(id: string, to: TaskStatus, note: string | null): Promise<void> {
@@ -289,6 +323,87 @@ export class SalesService {
     const patch = { ...taskTransition(t, to, this.session.uid, note), ...this.stamp() };
     await this.store.update(`${this.tp}/tasks/${id}`, patch);
     await this.server.audit({ action: `task.${to}`, entity: 'task', entity_id: id, before: { status: t.status }, after: patch, reason: note });
+    if (note && note.trim()) await this.writeComment(t, 'status', `${t.status} → ${to}: ${note.trim()}`);
+    await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } as Task });
+  }
+
+  private canTouchTask(t: Task) { return ['manager', 'admin'].includes(this.session.role) || t.creator_uid === this.session.uid || t.assignee_uid === this.session.uid; }
+  private async requireTask(id: string): Promise<Task> {
+    const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`).catch(() => null);
+    if (!t || !this.canTouchTask(t)) throw new Error('Task not found or not accessible.');
+    return t;
+  }
+  private async writeComment(t: Task, kind: TaskComment['kind'], body: string): Promise<TaskComment> {
+    const mentions = body.includes('@') ? parseMentions(body, await this.listMembers()).filter((u) => u !== this.session.uid) : [];
+    const id = uuid();
+    const m = this.meta();
+    const c: TaskComment = { id, tenant_id: m.tenant_id, task_id: t.id, author_uid: this.session.uid, kind, body, mentions, created_at: m.created_at, created_by: m.created_by, updated_at: m.updated_at, updated_by: m.updated_by, schema_version: 1 };
+    await this.store.create(`${this.tp}/tasks/${t.id}/comments/${id}`, c);
+    await this.server.onEvent({ type: 'task_comment', comment: c });
+    return c;
+  }
+  /** Comment on a task; @Name mentions notify those members. */
+  async addTaskComment(id: string, body: string): Promise<TaskComment> {
+    const t = await this.requireTask(id);
+    const text = body.trim();
+    if (text.length < 1 || text.length > 4000) throw new ValidationError({ comment: 'tasks.errors.commentLength' });
+    return this.writeComment(t, 'comment', text);
+  }
+  async listTaskComments(id: string): Promise<TaskComment[]> {
+    await this.requireTask(id);
+    return (await this.store.list<TaskComment>(`${this.tp}/tasks/${id}/comments`)).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+  }
+  /** Hand a task to someone else (creator, current assignee or a manager). A note is required; work restarts as open. */
+  async reassignTask(id: string, newAssignee: string, note: string): Promise<void> {
+    const t = await this.requireTask(id);
+    if (!['open', 'in_progress', 'rejected'].includes(t.status)) throw new Error('Only open, in-progress or rejected tasks can be handed over.');
+    if (newAssignee === t.assignee_uid) throw new Error('The task is already assigned to this person.');
+    const members = await this.listMembers();
+    const target = members.find((m) => m.uid === newAssignee && m.active);
+    if (!target) throw new Error('The new assignee is not an active member.');
+    if (note.trim().length < 3) throw new ValidationError({ handoff: 'tasks.errors.handoffNote' });
+    const patch = { assignee_uid: newAssignee, status: 'open' as TaskStatus, ...this.stamp() };
+    await this.store.update(`${this.tp}/tasks/${id}`, patch);
+    await this.server.audit({ action: 'task.reassign', entity: 'task', entity_id: id, before: { assignee_uid: t.assignee_uid, status: t.status }, after: patch, reason: note.trim() });
+    const from = members.find((m) => m.uid === t.assignee_uid)?.display_name ?? t.assignee_uid;
+    await this.writeComment({ ...t, ...patch }, 'handoff', `Handed over from ${from} to ${target.display_name}: ${note.trim()}`);
+    await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } });
+  }
+
+  // ---------- inbox & notifications ----------
+  async inbox(): Promise<{ tasks: ReturnType<typeof bucketByDue<Task>>; awaitingMyReview: Task[]; followups: ReturnType<typeof bucketByDue<Followup & { lead_name: string }>>; notifications: NotificationRecord[]; unread: number }> {
+    const now = this.clock();
+    const tasks = (await this.listTasks()).filter((t) => t.assignee_uid === this.session.uid && openTask(t) && t.status !== 'submitted');
+    const review = (await this.listTasks()).filter((t) => t.creator_uid === this.session.uid && t.assignee_uid !== this.session.uid && t.status === 'submitted');
+    const fus = (await this.listAllMyFollowups()).filter((f) => f.status === 'scheduled' && f.owner_uid === this.session.uid);
+    const notes = await this.listNotifications() as unknown as NotificationRecord[];
+    return { tasks: bucketByDue(tasks, (t) => t.due_local_date, now), awaitingMyReview: review, followups: bucketByDue(fus, (f) => f.due_local_date, now), notifications: notes, unread: notes.filter((n) => !n.read_at).length };
+  }
+  async markNotificationRead(id: string): Promise<void> {
+    await this.store.update(`${this.tp}/notifications/${id}`, { read_at: this.clock() });
+  }
+
+  /** Data for the pipeline board and KPI dashboard: only leads this user can see, quote headers read per lead. */
+  async crmData(): Promise<{ leads: Lead[]; quotes: Map<string, QuoteHeader>; followupsByLead: Map<string, Followup[]>; followups: Followup[]; tasks: Task[]; members: Member[] }> {
+    const leads = await this.listLeads();
+    const quotes = new Map<string, QuoteHeader>();
+    const followupsByLead = new Map<string, Followup[]>();
+    for (const l of leads) {
+      const q = await this.store.get<QuoteHeader>(`${this.tp}/quotes/${l.id}`).catch(() => null);
+      if (q) quotes.set(l.id, q);
+      followupsByLead.set(l.id, await this.store.list<Followup>(`${this.tp}/leads/${l.id}/followups`));
+    }
+    return { leads, quotes, followupsByLead, followups: [...followupsByLead.values()].flat(), tasks: await this.listTasks(), members: await this.listMembers() };
+  }
+
+  /** Managers see the channel outbox (simulated Telegram/Zalo messages in DEMO). */
+  async listOutbox(): Promise<OutboxMessage[]> {
+    if (!['manager', 'admin'].includes(this.session.role)) return [];
+    return (await this.store.list<OutboxMessage>(`${this.tp}/outbox`)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  dispatchOutbox(): Promise<DispatchResult> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers deliver the outbox manually.');
+    return this.server.dispatchOutbox();
   }
   async addEvidence(id: string, note: string): Promise<void> {
     const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);

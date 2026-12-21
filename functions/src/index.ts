@@ -6,20 +6,21 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import Anthropic from '@anthropic-ai/sdk';
 import { AdminStore } from './adminStore';
 import { extractBillWithClaude } from './claudeOcr';
-import { serverIssueQuote, serverRunReminders, writeAudit } from '../../src/domain/server';
+import { serverIssueQuote, serverOnActivity, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit } from '../../src/domain/server';
+import { dispatchOutbox, type ChannelAdapter } from '../../src/domain/notify';
 import { QuoteBlockedError } from '../../src/domain/quote';
 import { fetchPvgis, type PvgisParams, type PvgisCache } from '../../src/domain/pvgis';
 import { tasksToEscalate } from '../../src/domain/tasks';
 import { uuid } from '../../src/domain/canonical';
 import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../../src/fixtures/demo';
 import type { FinanceAssumptions } from '../../src/engine/candidates';
-import type { Lead, Member, Task } from '../../src/domain/types';
+import type { Activity, Lead, Member, Task, TaskComment } from '../../src/domain/types';
 import type { YieldSource } from '../../src/engine/yieldModel';
 
 initializeApp();
@@ -144,3 +145,38 @@ export const auditCatalog = auditTrigger('tenants/{t}/catalog/{id}', 'catalog');
 export const auditTariffs = auditTrigger('tenants/{t}/tariffs/{id}', 'tariff');
 export const auditMembers = auditTrigger('tenants/{t}/members/{id}', 'member');
 export const auditApprovals = auditTrigger('tenants/{t}/approvals/{id}', 'approval');
+
+// ---------- notifications (in-app now; Telegram/Zalo adapters are not configured in this version) ----------
+/**
+ * Real channel adapters are intentionally absent: messages routed to Telegram/Zalo stay in the outbox and are
+ * marked "skipped" until adapters with credentials are added (see docs/NOTIFICATIONS.md). Nothing is sent.
+ */
+const CHANNEL_ADAPTERS: ChannelAdapter[] = [];
+
+export const notifyOnActivity = onDocumentCreated('tenants/{t}/leads/{l}/activities/{id}', async (event) => {
+  const a = event.data?.data() as Activity | undefined;
+  if (a) await serverOnActivity(store, event.params.t as string, a, new Date().toISOString());
+});
+export const notifyOnTaskComment = onDocumentCreated('tenants/{t}/tasks/{task}/comments/{id}', async (event) => {
+  const c = event.data?.data() as TaskComment | undefined;
+  if (c) await serverOnTaskComment(store, event.params.t as string, c, new Date().toISOString());
+});
+export const notifyOnTaskWrite = onDocumentWritten('tenants/{t}/tasks/{id}', async (event) => {
+  const before = event.data?.before.exists ? (event.data.before.data() as Task) : null;
+  const after = event.data?.after.exists ? (event.data.after.data() as Task) : null;
+  if (after) await serverOnTaskWrite(store, event.params.t as string, before, after, after.updated_by, new Date().toISOString());
+});
+export const notifyOnLeadAssign = onDocumentWritten('tenants/{t}/leads/{id}', async (event) => {
+  const before = event.data?.before.exists ? (event.data.before.data() as Lead) : null;
+  const after = event.data?.after.exists ? (event.data.after.data() as Lead) : null;
+  if (before && after) await serverOnLeadAssign(store, event.params.t as string, before, after, after.updated_by, new Date().toISOString());
+});
+export const dispatchOutboxScheduled = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh' }, async () => {
+  const tenants = await db.collection('tenants').get();
+  for (const t of tenants.docs) await dispatchOutbox(store, t.id, CHANNEL_ADAPTERS, new Date().toISOString());
+});
+export const dispatchOutboxNow = onCall(async (req) => {
+  const { tenantId, member } = await memberOf(req);
+  if (!['manager', 'admin'].includes(member.role)) throw new HttpsError('permission-denied', 'Managers only.');
+  return dispatchOutbox(store, tenantId, CHANNEL_ADAPTERS, new Date().toISOString());
+});

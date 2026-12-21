@@ -15,7 +15,8 @@ import { uuid } from './canonical';
 import { issueQuote, QuoteBlockedError, type QuoteVersion, type SourceManifestEntry } from './quote';
 import { buildEngineInput, type Survey } from './survey';
 import { runScheduler, idempotencyKey } from './followup';
-import type { Followup, Lead, LeadStatus } from './types';
+import type { Activity, Followup, Lead, LeadStatus, Member, Task, TaskComment } from './types';
+import { DEFAULT_ROUTES, notify, type NotificationRoutes, type NotifyResult } from './notify';
 
 export interface Actor { uid: string; displayName: string; role: string }
 
@@ -24,7 +25,11 @@ export const tenantPath = (t: string) => `tenants/${t}`;
 export interface CatalogDoc { tenant_id: string; sku: string; category: string; spec: EquipmentSpec | null; approved: boolean; approved_by: string | null; approved_at: string | null }
 export interface TariffDoc { tenant_id: string; id: string; tariff: Tariff }
 export type PricebookDoc = Pricebook & { tenant_id: string; created_at: string; created_by: string; updated_at: string; updated_by: string; schema_version: number };
-export interface QuoteHeader { id: string; tenant_id: string; lead_id: string; owner_uid: string; assignee_uids: string[]; latest_version: number; latest_hash: string; latest_report_id: string; demo: boolean; updated_at: string }
+export interface QuoteHeader { id: string; tenant_id: string; lead_id: string; owner_uid: string; assignee_uids: string[]; latest_version: number; latest_hash: string; latest_report_id: string; demo: boolean; updated_at: string;
+  /** Balanced-option total (incl. VAT) of the latest version, for pipeline value; null if that option had no design. */
+  latest_value_vnd?: number | null;
+  latest_status?: 'pending_approval' | 'approved' | 'not_required';
+  version_count?: number }
 
 export async function writeAudit(store: DocStore, e: Parameters<typeof auditEvent>[0]): Promise<void> {
   await store.create(`${tenantPath(e.tenant_id)}/audit_events/${e.id}`, auditEvent(e));
@@ -97,7 +102,8 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
       if (e instanceof AlreadyExistsError) continue; // concurrent issuance took this number; recompute
       throw e;
     }
-    const header: QuoteHeader = { id: r.leadId, tenant_id: r.tenantId, lead_id: r.leadId, owner_uid: lead.owner_uid, assignee_uids: lead.assignee_uids, latest_version: qv.snapshot.version, latest_hash: qv.content_hash, latest_report_id: qv.snapshot.report_id, demo: qv.snapshot.demo, updated_at: r.now };
+    const balanced = qv.snapshot.options.find((o) => o.tier === 'balanced')?.design ?? null;
+    const header: QuoteHeader = { id: r.leadId, tenant_id: r.tenantId, lead_id: r.leadId, owner_uid: lead.owner_uid, assignee_uids: lead.assignee_uids, latest_version: qv.snapshot.version, latest_hash: qv.content_hash, latest_report_id: qv.snapshot.report_id, demo: qv.snapshot.demo, updated_at: r.now, latest_value_vnd: balanced ? balanced.capex.totalVnd : null, latest_status: qv.snapshot.approval_status, version_count: existing.length + 1 };
     const prevHeader = await store.get<QuoteHeader>(headerPath);
     if (!prevHeader || prevHeader.latest_version < header.latest_version) await store.set(headerPath, header);
     await writeAudit(store, { id: uuid(), tenant_id: r.tenantId, at: r.now, actor_uid: r.actor.uid, action: 'quote.issue', entity: 'quote_version', entity_id: `${r.leadId}/v${qv.snapshot.version}`, after: { report_id: qv.snapshot.report_id, hash: qv.content_hash, pricebook: qv.snapshot.pricebook, engine: qv.snapshot.engine_version }, request_id: uuid() });
@@ -105,6 +111,7 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
       const id = `${r.leadId}-v${qv.snapshot.version}-${kind}`;
       await store.set(`${tp}/approvals/${id}`, { id, tenant_id: r.tenantId, kind, status: 'pending', quote_id: r.leadId, version: qv.snapshot.version, report_id: qv.snapshot.report_id, requested_by: r.actor.uid, requested_at: r.now, decided_by: null, decided_at: null, decision_note: null, updated_at: r.now, updated_by: r.actor.uid });
     }
+    await notify(store, r.tenantId, { kind: 'quote_issued', eventKey: `${r.leadId}:v${qv.snapshot.version}`, recipients: [lead.owner_uid, ...lead.assignee_uids], actor_uid: r.actor.uid, title: `Quote ${qv.snapshot.report_id} issued`, body: `${lead.customer_name}: version ${qv.snapshot.version}${balanced ? `, Balanced option ${balanced.dcKwp} kWp, ${balanced.capex.totalVnd.toLocaleString('en-US')} VND` : ''}. Awaiting commercial and technical approval.`, lead_id: r.leadId }, r.now, await loadRoutes(store, r.tenantId));
     return qv;
   }
   throw new Error('Could not allocate a quote version after 5 attempts.');
@@ -121,13 +128,17 @@ export async function serverRunReminders(store: DocStore, tenantId: string, now:
   for (const l of leads) followups.push(...(await store.list<Followup>(`${tp}/leads/${l.id}/followups`)));
   const sentKeys = new Set((await store.list<{ idempotency_key: string }>(`${tp}/notifications`)).map((n) => n.idempotency_key));
   const res = runScheduler(now, followups, statusMap, sentKeys);
+  const routes = await loadRoutes(store, tenantId);
   let notified = 0;
   let skipped = res.skippedAlreadySent;
   for (const n of res.toNotify) {
     const id = n.key.replace(/[^A-Za-z0-9_-]/g, '_');
     try {
-      await store.create(`${tp}/notifications/${id}`, { id, tenant_id: tenantId, idempotency_key: n.key, followup_id: n.followup_id, lead_id: n.lead_id, recipient_uid: n.recipient_uid, created_at: now, channel: 'in_app', read_at: null });
+      const lead = leads.find((l) => l.id === n.lead_id);
+      await store.create(`${tp}/notifications/${id}`, { id, tenant_id: tenantId, idempotency_key: n.key, followup_id: n.followup_id, lead_id: n.lead_id, recipient_uid: n.recipient_uid, created_at: now, channel: 'in_app', kind: 'followup_due', title: 'Follow-up due', body: lead ? `Follow up with ${lead.customer_name}.` : 'A follow-up is due.', task_id: null, read_at: null });
       notified++;
+      // External channels only (in-app already written above); the outbox key is derived from the same reminder key.
+      await notify(store, tenantId, { kind: 'followup_due', eventKey: n.key, recipients: [], title: 'Follow-up due', body: lead ? `Follow up with ${lead.customer_name} today.` : 'A follow-up is due.', lead_id: n.lead_id, followup_id: n.followup_id }, now, routes);
     } catch (e) {
       if (e instanceof AlreadyExistsError) skipped++;
       else throw e;
@@ -139,4 +150,62 @@ export async function serverRunReminders(store: DocStore, tenantId: string, now:
   }
   if (notified || res.toSuppress.length) await writeAudit(store, { id: uuid(), tenant_id: tenantId, at: now, actor_uid: 'system:scheduler', action: 'reminders.run', entity: 'tenant', entity_id: tenantId, after: { notified, suppressed: res.toSuppress.length, keys: res.toNotify.map((n) => idempotencyKey({ tenant_id: tenantId, id: n.followup_id, due_local_date: n.key.split(':').pop()! })) }, request_id: uuid() });
   return { notified, suppressed: res.toSuppress.length, skippedAlreadySent: skipped };
+}
+
+export async function loadRoutes(store: DocStore, tenantId: string): Promise<NotificationRoutes> {
+  const doc = await store.get<Partial<NotificationRoutes>>(`${tenantPath(tenantId)}/settings/notification_routes`).catch(() => null);
+  return { telegram: { ...DEFAULT_ROUTES.telegram, ...(doc?.telegram ?? {}) }, zalo: { ...DEFAULT_ROUTES.zalo, ...(doc?.zalo ?? {}) } };
+}
+
+/** Trigger logic: an activity with @mentions notifies the mentioned members who can see the lead. */
+export async function serverOnActivity(store: DocStore, tenantId: string, a: Activity, now: string): Promise<NotifyResult | null> {
+  if (!a.mentions?.length) return null;
+  const lead = await store.get<Lead>(`${tenantPath(tenantId)}/leads/${a.lead_id}`);
+  if (!lead) return null;
+  const ok: string[] = [];
+  for (const uid of a.mentions) {
+    const m = await store.get<Member>(`${tenantPath(tenantId)}/members/${uid}`).catch(() => null);
+    if (m?.active && (['manager', 'admin', 'cfo'].includes(m.role) || lead.owner_uid === uid || lead.assignee_uids.includes(uid))) ok.push(uid);
+  }
+  return notify(store, tenantId, { kind: 'mention', eventKey: `activity:${a.id}`, recipients: ok, actor_uid: a.created_by, title: `You were mentioned on ${lead.customer_name}`, body: a.summary, lead_id: a.lead_id }, now, await loadRoutes(store, tenantId));
+}
+
+/** Trigger logic: a task comment notifies mentioned members and the other task participants. */
+export async function serverOnTaskComment(store: DocStore, tenantId: string, c: TaskComment, now: string): Promise<NotifyResult | null> {
+  const task = await store.get<Task>(`${tenantPath(tenantId)}/tasks/${c.task_id}`);
+  if (!task) return null;
+  // Only members who can open the task (participants and managers) are notified, so every notification can be opened.
+  const mentioned: string[] = [];
+  for (const uid of c.mentions) {
+    const m = await store.get<Member>(`${tenantPath(tenantId)}/members/${uid}`).catch(() => null);
+    if (m?.active && (['manager', 'admin'].includes(m.role) || uid === task.creator_uid || uid === task.assignee_uid)) mentioned.push(uid);
+  }
+  const routes = await loadRoutes(store, tenantId);
+  const a = await notify(store, tenantId, { kind: 'mention', eventKey: `task_comment:${c.id}`, recipients: mentioned, actor_uid: c.author_uid, title: `You were mentioned on task “${task.title}”`, body: c.body, task_id: task.id, lead_id: task.lead_id }, now, routes);
+  const others = [task.creator_uid, task.assignee_uid].filter((u) => !mentioned.includes(u));
+  const b = await notify(store, tenantId, { kind: 'task_comment', eventKey: `task_comment:${c.id}`, recipients: others, actor_uid: c.author_uid, title: c.kind === 'handoff' ? `Task handed over: “${task.title}”` : `New comment on “${task.title}”`, body: c.body, task_id: task.id, lead_id: task.lead_id }, now, routes);
+  return { inApp: a.inApp + b.inApp, outbox: a.outbox + b.outbox, duplicates: a.duplicates + b.duplicates };
+}
+
+/** Trigger logic: task created/reassigned → new assignee; status changed → the other participant. */
+export async function serverOnTaskWrite(store: DocStore, tenantId: string, before: Task | null, after: Task, actorUid: string, now: string): Promise<NotifyResult> {
+  const routes = await loadRoutes(store, tenantId);
+  const total: NotifyResult = { inApp: 0, outbox: 0, duplicates: 0 };
+  const add = (r: NotifyResult) => { total.inApp += r.inApp; total.outbox += r.outbox; total.duplicates += r.duplicates; };
+  if (!before || before.assignee_uid !== after.assignee_uid) {
+    add(await notify(store, tenantId, { kind: 'task_assigned', eventKey: `${after.id}:${after.assignee_uid}:${after.updated_at}`, recipients: [after.assignee_uid], actor_uid: actorUid, title: `Task assigned to you: “${after.title}”`, body: `Due ${after.due_local_date}, priority ${after.priority}.`, task_id: after.id, lead_id: after.lead_id }, now, routes));
+  }
+  if (before && before.status !== after.status) {
+    const to = actorUid === after.assignee_uid ? after.creator_uid : after.assignee_uid;
+    add(await notify(store, tenantId, { kind: 'task_status', eventKey: `${after.id}:${after.status}:${after.updated_at}`, recipients: [to], actor_uid: actorUid, title: `Task “${after.title}” is now ${after.status.replace('_', ' ')}`, body: after.acceptance_note ?? '', task_id: after.id, lead_id: after.lead_id }, now, routes));
+  }
+  return total;
+}
+
+/** Trigger logic: lead owner/assignees changed → notify the people who gained the lead. */
+export async function serverOnLeadAssign(store: DocStore, tenantId: string, before: Lead, after: Lead, actorUid: string, now: string): Promise<NotifyResult | null> {
+  const prev = new Set([before.owner_uid, ...before.assignee_uids]);
+  const gained = [after.owner_uid, ...after.assignee_uids].filter((u) => !prev.has(u));
+  if (!gained.length) return null;
+  return notify(store, tenantId, { kind: 'lead_assigned', eventKey: `${after.id}:${after.updated_at}`, recipients: gained, actor_uid: actorUid, title: `Lead assigned: ${after.customer_name}`, body: `Status ${after.status}.`, lead_id: after.id }, now, await loadRoutes(store, tenantId));
 }
