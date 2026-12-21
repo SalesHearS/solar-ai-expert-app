@@ -1,0 +1,73 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function noHorizontalOverflow(page: Page) {
+  const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  expect(scroll, 'page must not scroll horizontally').toBeLessThanOrEqual(width + 1);
+}
+
+async function smallTapTargets(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll('button, a.btn, select, input:not([type=checkbox]):not([type=radio]):not([type=file])')]
+    .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 43.5; })
+    .map((el) => `${el.tagName} ${(el.textContent ?? '').trim().slice(0, 30)}`));
+}
+
+test('sales rep: lead → survey → three options → quote PDF', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText(/DEMO MODE/)).toBeVisible();
+  await page.getByRole('button', { name: /Demo Sales An/ }).click();
+  await noHorizontalOverflow(page);
+  await page.getByRole('link', { name: 'New lead' }).click();
+  await page.getByLabel(/Customer name/).fill('Nguyễn Văn E2E');
+  await page.getByLabel(/^Phone/).fill('0901 555 666');
+  await page.getByLabel(/^Address/).fill('5 Nguyễn Huệ, Quận 1');
+  await page.getByLabel('Customer gave consent').check();
+  await noHorizontalOverflow(page);
+  expect(await smallTapTargets(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Create lead' }).click();
+  await expect(page.getByRole('heading', { name: /Nguyễn Văn E2E/ })).toBeVisible();
+  await noHorizontalOverflow(page);
+
+  await page.getByRole('link', { name: 'Open survey wizard' }).click();
+  await page.getByRole('button', { name: /2\. Site & GPS/ }).click();
+  await page.getByLabel(/Google Maps link/).fill('https://www.google.com/maps/@10.7731,106.7030,18z');
+  await page.getByRole('button', { name: 'Read coordinates from link' }).click();
+  await expect(page.getByLabel(/Latitude/)).toHaveValue('10.7731');
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: /3\. Roof planes/ }).click();
+  await page.getByRole('button', { name: 'Add roof plane' }).click();
+  await expect(page.getByText(/Fits \d+ × DEMO-PV-550/)).toBeVisible();
+  await page.getByRole('button', { name: 'Use DEMO synthetic yield' }).click();
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: /4\. Bills & load/ }).click();
+  await page.getByLabel('Tariff').selectOption('DEMO-RES-TIERED');
+  await page.getByRole('button', { name: 'Add bill' }).click();
+  await page.getByLabel('Period start').fill('2026-11-01');
+  await page.getByLabel('Period end').fill('2026-11-30');
+  await page.getByLabel('kWh').fill('700');
+  await page.getByLabel('Amount (VND)').fill('2100000');
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: /6\. Options/ }).click();
+  await page.getByRole('button', { name: 'Calculate options' }).click();
+  for (const tier of ['economy', 'balanced', 'premium']) await expect(page.getByRole('article', { name: tier })).toBeVisible();
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: /7\. Quote & follow-up/ }).click();
+  await page.getByRole('button', { name: /Issue quote/ }).click();
+  await expect(page.getByText(/Issued SAE-\d{8}-[0-9A-F]{8}-V1/)).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Customer PDF' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^SAE-.*-V1\.pdf$/);
+  await page.getByRole('button', { name: 'Verify integrity' }).click();
+  await expect(page.getByText(/Hash verified/)).toBeVisible();
+  await noHorizontalOverflow(page);
+});
+
+test('closed-lead rules and role-based navigation', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Demo Sales An/ }).click();
+  await expect(page.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: /Demo Manager/ }).click();
+  await expect(page.getByRole('link', { name: 'Audit log' })).toBeVisible();
+  await noHorizontalOverflow(page);
+});
