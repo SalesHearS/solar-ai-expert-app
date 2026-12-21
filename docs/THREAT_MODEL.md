@@ -17,5 +17,8 @@
 | T13 | Shared device offline exposure | Customer PII | Service worker caches app shell only; DEMO localStorage is labelled and per-browser | review |
 | T14 | External API outage (PVGIS, Claude) | Surveys | Survey saved before any call; timeouts + retries; manual yield/bill entry fallback | unit tests |
 | T15 | Role escalation via self-edit of membership | Roles | Members cannot write their own membership; only admin; role values whitelisted | rules tests |
+| T16 | Forged notifications or chat messages; leaking customer data to a group chat | Users, customer PII | Notifications and outbox are server-written only; recipients only set `read_at`; outbound text redacts phones/e-mails; channels disabled by default; simulated and real messages cannot cross adapters | rules + unit tests |
+| T17 | @mention used to pull data to someone without access | Leads, tasks | Only members who can already open the lead/task are notified; comments are immutable and participant-only | unit + rules tests |
+| T18 | Hand-over to an outsider or of finished work | Tasks | New assignee must be an active member; only open/in-progress/rejected tasks; note required; audited | rules + unit tests |
 
 Residual risks are tracked in `06_PROJECT_STATE.md` and `docs/RELEASE_CHECKLIST.md`.

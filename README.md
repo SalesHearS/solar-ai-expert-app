@@ -4,7 +4,10 @@ Mobile-first PWA for Vietnam-market rooftop solar sales: lead CRM with duplicate
 survey (multiple roof planes, GPS/Maps, photos, bills, interval load), a **deterministic, tested** PV / energy /
 BESS / finance engine that produces three preliminary options (Economy, Balanced, Premium), immutable SHA-256
 hashed quote snapshots with PDF, follow-ups in `Asia/Ho_Chi_Minh`, tasks with evidence, and an append-only audit
-trail. Backend: Firebase Authentication (Google), Cloud Firestore with Security Rules, Cloud Functions for
+trail. Team features: a personal **Inbox** (my tasks, my follow-ups, reviews, mentions), a **KPI dashboard**
+(funnel, stage conversion, quoted and pipeline value, win rate, per-rep table), a **kanban pipeline** with
+accent-insensitive search and filters, lead activity timelines, task comments with `@mentions` and hand-over, and a
+notification outbox ready for Telegram/Zalo (simulated only, see [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)). Backend: Firebase Authentication (Google), Cloud Firestore with Security Rules, Cloud Functions for
 server-side quote issuance, reminders and external APIs (PVGIS, Claude OCR).
 
 > **Release state: `DEMO_ONLY`.** Equipment, prices, tariffs and yields in this repository are synthetic DEMO
@@ -17,6 +20,9 @@ server-side quote issuance, reminders and external APIs (PVGIS, Claude OCR).
 npm ci
 npm run dev          # http://localhost:5173 — sign in with a DEMO user (role selectable)
 ```
+
+Tip: sign in as **Demo Manager → Dashboard → Load sample pipeline** to see eight synthetic customers across every
+stage, with real issued DEMO quotes, tasks, comments and simulated channel messages.
 
 `ARTIFACT=1 npx vite build` produces a self-contained DEMO preview (relative paths, in-memory routing, no service worker)
 for static hosting inside sandboxed frames.

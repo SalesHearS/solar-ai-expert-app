@@ -124,4 +124,34 @@ describe('callable functions in the emulator', () => {
     const r = await call('runRemindersNow', {});
     expect(r.data).toMatchObject({ notified: 0 });
   });
+
+  it('notification triggers: assigning a task and an @mention create in-app notifications server-side; outbox stays server-only', async () => {
+    const db = getFirestore(app);
+    await as('boss');
+    const t = new Date().toISOString();
+    await setDoc(doc(db, `tenants/${T}/tasks/TF1`), { id: 'TF1', tenant_id: T, lead_id: null, title: 'Trigger task', creator_uid: 'boss', assignee_uid: 'rep1', due_local_date: '2026-12-30', priority: 'normal', status: 'open', checklist: [], evidence: [], acceptance_note: null, escalated: false, created_at: t, created_by: 'boss', updated_at: t, updated_by: 'boss', schema_version: 1 });
+    await setDoc(doc(db, `tenants/${T}/tasks/TF1/comments/C1`), { id: 'C1', tenant_id: T, task_id: 'TF1', author_uid: 'boss', kind: 'comment', body: 'Please call 0901234567 today', mentions: ['rep1'], created_at: t, created_by: 'boss', updated_at: t, updated_by: 'boss', schema_version: 1 });
+    type Docs = { documents?: Array<{ fields: Record<string, { stringValue?: string }> }> };
+    let found: Docs = {};
+    const kinds = () => (found.documents ?? []).filter((d) => d.fields.recipient_uid?.stringValue === 'rep1').map((d) => d.fields.kind?.stringValue);
+    for (let i = 0; i < 40 && !(kinds().includes('task_assigned') && kinds().includes('mention')); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      found = await (await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/tenants/${T}/notifications`, { headers: { Authorization: 'Bearer owner' } })).json();
+    }
+    expect(kinds()).toEqual(expect.arrayContaining(['task_assigned', 'mention']));
+    expect(JSON.stringify(found)).not.toContain('0901234567');
+    // the recipient reads their own notification; a client cannot write the outbox
+    await as('rep1');
+    const mine = (found.documents ?? []).find((d) => d.fields.recipient_uid?.stringValue === 'rep1')!;
+    const id = (mine as unknown as { name: string }).name.split('/').pop()!;
+    expect((await getDoc(doc(db, `tenants/${T}/notifications/${id}`))).exists()).toBe(true);
+    await expect(setDoc(doc(db, `tenants/${T}/outbox/X`), { channel: 'telegram' })).rejects.toBeTruthy();
+  });
+
+  it('dispatchOutboxNow is manager-only and sends nothing without configured adapters', async () => {
+    await as('rep1');
+    await expect(call('dispatchOutboxNow', {})).rejects.toMatchObject({ code: 'functions/permission-denied' });
+    await as('boss');
+    expect((await call('dispatchOutboxNow', {})).data).toMatchObject({ sent: 0, failed: 0 });
+  });
 });

@@ -17,13 +17,18 @@ business dates (`due_local_date`, pricebook validity) are `YYYY-MM-DD` in Asia/H
 | `tenants/{t}/quotes/{leadId}` | **server only** | header: latest version/hash, owner/assignees (for rules) |
 | `…/quotes/{leadId}/versions/{n}` | **server only** | immutable `QuoteVersion` = snapshot + SHA-256 `content_hash` |
 | `tenants/{t}/approvals/{id}` | server creates; CFO (commercial) / engineer (technical) decide | quote approval workflow |
-| `tenants/{t}/tasks/{id}` | members | creator, assignee, due date, priority, checklist, evidence, acceptance, escalation |
+| `tenants/{t}/tasks/{id}` | members | creator, assignee, due date, priority, checklist, evidence, acceptance, escalation; hand-over changes the assignee and resets to open |
+| `tenants/{t}/tasks/{id}/comments/{id}` | participants, managers | comment / hand-over / status note, author, resolved @mentions; immutable |
 | `tenants/{t}/catalog/{sku}` | engineer/CFO/admin | equipment spec from datasheet (`approved` flag) |
 | `tenants/{t}/pricebooks/{id@version}` | CFO/admin | draft → approved (immutable) → retired |
 | `tenants/{t}/tariffs/{id}` | CFO/admin | versioned tariff (flat, tiered or TOU) with source and reviewer |
 | `tenants/{t}/settings/finance` | admin | CFO-approved finance assumptions (discount rate, escalation scenario, contingency, approved discount) |
 | `tenants/{t}/audit_events/{id}` | **server only** | append-only, redacted before/after, actor, action, request id, reason |
-| `tenants/{t}/notifications/{key}` | **server only** | reminder notifications; document id = idempotency key |
+| `tenants/{t}/notifications/{key}` | **server only** | in-app notifications (follow-up due, mention, task assigned/status/comment, lead assigned, quote issued); id = idempotency key; recipient may set `read_at` only |
+| `tenants/{t}/outbox/{key}` | **server only**, managers read | Telegram/Zalo messages (simulated in this version): destination, redacted text, status, attempts |
+| `tenants/{t}/settings/notification_routes` | admin | channel routing; disabled by default |
+
+Leads also keep an append-only `status_history` (used for funnel KPIs) and activities may carry `mentions`. Quote headers carry `latest_value_vnd` (Balanced-option total of the latest issued version) for pipeline value.
 | `tenants/{t}/model_runs/{id}` | **server only** | AI extraction metadata (no document content) |
 | `tenants/{t}/rate_limits/{uid_action}` | **server only** | fixed-window counters |
 | `pvgis_cache/{key}` | **server only** | non-personal PVGIS results |
