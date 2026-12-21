@@ -19,3 +19,4 @@ service-account*.json
 *.pem
 .drill/
 screenshots/
+screenshots-log/

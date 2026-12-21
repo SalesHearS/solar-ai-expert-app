@@ -5,6 +5,7 @@ import { firebaseServerApi, firebaseSignOut, getFirebase, googleSignIn, resolveS
 import { FirestoreStore } from '../data/firestoreStore';
 import { SalesService } from '../data/service';
 import { ErrorBox } from './components';
+import { draftVault } from './offline';
 
 /** Google sign-in gate for Firebase mode. Tenant and role are read from Firestore, never chosen by the client. */
 export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode }) {
@@ -14,7 +15,7 @@ export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode })
   if (state.kind === 'loading') return <p>{t('app.loading')}</p>;
   if (state.kind === 'ok') {
     const service = new SalesService(new FirestoreStore(getFirebase().db), state.session, firebaseServerApi());
-    return <>{render({ service, session: state.session, mode: 'firebase', signOut: () => void firebaseSignOut() })}</>;
+    return <>{render({ service, session: state.session, mode: 'firebase', signOut: () => { void draftVault.wipe(); void firebaseSignOut(); } })}</>;
   }
   return (
     <main>

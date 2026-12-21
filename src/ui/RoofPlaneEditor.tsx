@@ -10,7 +10,7 @@ function parsePoints(text: string) {
 
 export function RoofPlaneEditor(p: {
   plane: RoofPlaneInput; module: ModuleSpec | undefined; yieldSource: YieldSource | undefined; onChange: (r: RoofPlaneInput) => void; onRemove: () => void;
-  onYieldDemo: () => void; onYieldManual: (monthly: number[], note: string) => void; onYieldPvgis: (() => void) | null;
+  onYieldDemo: () => void; onYieldManual: (monthly: number[], note: string) => void; onYieldPvgis: (() => void) | null; pvgisLabel?: string | undefined;
 }) {
   const r = p.plane;
   const set = (patch: Partial<RoofPlaneInput>) => p.onChange({ ...r, ...patch });
@@ -68,7 +68,7 @@ export function RoofPlaneEditor(p: {
       {p.yieldSource ? <p><span className={`badge ${p.yieldSource.state === 'VERIFIED' ? 'ok' : 'warn'}`}>{t('survey.roof.yieldState', { state: p.yieldSource.state, kwh: yieldKwh })}</span> <span className="muted">{p.yieldSource.note}</span></p> : <p className="badge err">BLOCKED_REAL_DATA</p>}
       <div className="actions">
         <button onClick={p.onYieldDemo}>{t('survey.roof.yieldDemo')}</button>
-        {p.onYieldPvgis && <button onClick={p.onYieldPvgis}>{t('survey.roof.yieldPvgis')}</button>}
+        {p.onYieldPvgis && <button onClick={p.onYieldPvgis}>{p.pvgisLabel ?? t('survey.roof.yieldPvgis')}</button>}
       </div>
       <ManualYield onSave={p.onYieldManual} />
       <div className="actions"><button className="danger" onClick={p.onRemove}>{t('app.remove')}</button></div>

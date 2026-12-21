@@ -42,6 +42,10 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: E2E + visual tour (320x640, 360x800, 1440x900)
         run: npm run test:e2e
+      - name: Print tour screenshots (base64 JPEG, for log-only review)
+        if: always()
+        run: |
+          for f in $(find screenshots-log -name '*.jpg' 2>/dev/null | sort); do echo "SHOT $f"; base64 -w0 "$f"; echo; done
       - name: Secret scan
         run: npm run scan:secrets
       - name: Dependency audit (production deps)

@@ -17,6 +17,10 @@ import { demoYield } from '../../fixtures/demo';
 import { fetchYieldWithFallback } from '../../data/pvgisClient';
 import { extractBillOnServer } from '../../data/ocrClient';
 import { extractionToBill } from '../../domain/ocr';
+import { addDays, localDate } from '../../engine/time';
+import { draftVault } from '../offline';
+import { resolveConflict, syncDraft, type OfflineDraft } from '../../data/offlineDrafts';
+import { simulatedBillOcr, simulatedPvgis, type SimulatedPvgisMode } from '../../data/simulated';
 import type { EngineContext } from '../../domain/server';
 import type { ModuleSpec, RoofPlaneInput } from '../../engine';
 
@@ -25,6 +29,11 @@ const STEPS = [1, 2, 3, 4, 5, 6, 7] as const;
 export function SurveyWizard() {
   const { id = '' } = useParams();
   const { service, mode } = useApp();
+  const [simMode, setSimMode] = useState<SimulatedPvgisMode>('ok');
+  const [simOffline, setSimOffline] = useState(false);
+  const [offlineNote, setOfflineNote] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ draft: OfflineDraft; server: Survey } | null>(null);
+  const pending = useAsync(() => draftVault.get(service.session.uid, id).catch(() => null), [service, id, offlineNote]);
   const lead = useAsync(() => service.getLead(id), [service, id]);
   const loaded = useAsync(() => service.getSurvey(id), [service, id]);
   const catalog = useAsync(() => service.listCatalog(), [service]);
@@ -47,9 +56,34 @@ export function SurveyWizard() {
   const module = catalog.data?.find((c) => c.approved && c.spec?.category === 'module')?.spec as ModuleSpec | undefined;
   const update = (patch: Partial<Survey>) => setS({ ...s, ...patch });
 
+  async function keepOffline(next: Survey, why: string) {
+    await draftVault.put({ leadId: id, surveyId: next.id, uid: service.session.uid, baseUpdatedAt: loaded.data?.updated_at ?? null, savedAt: new Date().toISOString(), survey: next });
+    setS(next);
+    setOfflineNote(t('survey.offline.saved', { why }));
+  }
   async function save(next: Survey = s!) {
     setErr(null);
-    try { const saved = await service.saveSurvey(next); setS(saved); setSavedAt(saved.updated_at); return saved; } catch (e) { setErr(e); return null; }
+    const offline = simOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (offline) { await keepOffline(next, simOffline ? t('survey.offline.simulated') : t('survey.offline.noConnection')); return null; }
+    try { const saved = await service.saveSurvey(next); setS(saved); setSavedAt(saved.updated_at); return saved; } catch (e) {
+      const network = /network|unavailable|offline|failed to fetch/i.test(e instanceof Error ? e.message : String(e));
+      if (network) { await keepOffline(next, t('survey.offline.noConnection')); return null; }
+      setErr(e); return null;
+    }
+  }
+  async function syncNow() {
+    setErr(null);
+    try {
+      const r = await syncDraft(service, draftVault, service.session.uid, id);
+      if (r.status === 'conflict') setConflict({ draft: r.draft!, server: r.server! });
+      else if (r.status === 'synced') { setS(r.saved!); setSavedAt(r.saved!.updated_at); setOfflineNote(null); loaded.reload(); }
+    } catch (e) { setErr(e); }
+  }
+  async function resolve(choice: 'mine' | 'server') {
+    const r = await resolveConflict(service, draftVault, service.session.uid, id, choice);
+    setConflict(null); setOfflineNote(null);
+    if (r) { setS(r); setSavedAt(r.updated_at); }
+    loaded.reload();
   }
   async function go(step: number) { const saved = await save({ ...s!, step }); if (saved) setCtx(null); }
 
@@ -64,6 +98,19 @@ export function SurveyWizard() {
       </nav>
       <p className="muted" role="status">{t('survey.step', { n: step })}{savedAt ? ` · ${t('survey.savedAt', { time: fmtDateTime(savedAt) })}` : ''}</p>
       <ErrorBox error={err} />
+      {mode === 'demo' && <label className="check"><input type="checkbox" checked={simOffline} onChange={(e) => setSimOffline(e.target.checked)} /> {t('survey.offline.simulate')}</label>}
+      {(offlineNote || pending.data) && !conflict && (
+        <div className="alert warn" role="status">
+          {offlineNote ?? t('survey.offline.found', { time: fmtDateTime(pending.data!.savedAt) })}
+          {!simOffline && <div className="actions"><button onClick={() => void syncNow()}>{t('survey.offline.sync')}</button></div>}
+        </div>
+      )}
+      {conflict && (
+        <div className="alert error" role="alert">
+          {t('survey.offline.conflict', { mine: fmtDateTime(conflict.draft.savedAt), server: fmtDateTime(conflict.server.updated_at) })}
+          <div className="actions"><button onClick={() => void resolve('server')}>{t('survey.offline.keepServer')}</button><button className="danger" onClick={() => void resolve('mine')}>{t('survey.offline.keepMine')}</button></div>
+        </div>
+      )}
 
       {step === 1 && (
         <section className="card">
@@ -112,19 +159,22 @@ export function SurveyWizard() {
               onRemove={() => { const y = { ...s.yields }; delete y[r.id]; update({ roofPlanes: s.roofPlanes.filter((_, k) => k !== i), yields: y }); }}
               onYieldDemo={() => update({ yields: { ...s.yields, [r.id]: demoYield(s.site.lat ?? 10.8, s.site.lon ?? 106.7, r.tiltDeg, r.azimuthDeg) } })}
               onYieldManual={(monthly, note) => update({ yields: { ...s.yields, [r.id]: { kind: 'manual', monthlyKwhPerKwp: monthly, lossesPct: 0, datasetVersion: null, fetchedAt: new Date().toISOString(), cacheKey: null, inputs: { lat: s.site.lat ?? NaN, lon: s.site.lon ?? NaN, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg }, note: `Manual entry by ${service.session.displayName}: ${note}`, state: 'UNVERIFIED' } } })}
-              onYieldPvgis={mode === 'firebase' ? async () => {
+              onYieldPvgis={async () => {
                 const saved = await save(); // the survey is saved BEFORE any external call
                 if (!saved) return;
-                const y = await fetchYieldWithFallback({ lat: s.site.lat ?? NaN, lon: s.site.lon ?? NaN, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg, lossesPct: 14 });
-                if (y.ok) update({ yields: { ...saved.yields, [r.id]: y.yield } }); else setErr(new Error(`${y.message} The survey is saved; enter the yield manually or use DEMO.`));
-              } : null}
+                const params = { lat: s.site.lat ?? NaN, lon: s.site.lon ?? NaN, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg, lossesPct: 14 };
+                const y = mode === 'firebase' ? await fetchYieldWithFallback(params) : await simulatedPvgis(params, simMode);
+                if (y.ok) { setErr(null); update({ yields: { ...saved.yields, [r.id]: y.yield } }); } else setErr(new Error(`${y.message} The survey is saved; enter the yield manually or use DEMO.`));
+              }}
+              pvgisLabel={mode === 'firebase' ? undefined : t('survey.roof.yieldPvgisSim')}
             />
           ))}
+          {mode === 'demo' && <Select label={t('survey.roof.simMode')} value={simMode} onChange={setSimMode} options={[{ value: 'ok', label: t('survey.roof.sim.ok') }, { value: 'timeout', label: t('survey.roof.sim.timeout') }, { value: 'server_error', label: t('survey.roof.sim.server_error') }]} />}
           <button className="primary" onClick={() => { const pid = uuid(); const plane: RoofPlaneInput = { id: pid, label: `Roof ${s.roofPlanes.length + 1}`, geometry: { kind: 'rect', lengthM: 10, widthM: 6 }, tiltDeg: 10, azimuthDeg: 180, material: 'metal sheet', setbackM: 0.5, obstacles: [], corridors: [], shadingLoss: 0, measurementSource: 'tape_measured', confidence: 0.8 }; update({ roofPlanes: [...s.roofPlanes, plane] }); }}>{t('survey.roof.add')}</button>
         </section>
       )}
 
-      {step === 4 && <BillsStep ocr={mode === 'firebase'} leadId={id} s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
+      {step === 4 && <BillsStep ocr={mode === 'firebase' ? 'server' : 'simulated'} leadId={id} s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
 
       {step === 5 && (
         <section className="card">
@@ -172,7 +222,7 @@ export function SurveyWizard() {
   );
 }
 
-function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string; ocr: boolean; leadId: string }) {
+function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string; ocr: 'server' | 'simulated'; leadId: string }) {
   const [csvErr, setCsvErr] = useState<string | null>(null);
   const setBill = (i: number, patch: Partial<BillEntry>) => update({ bills: s.bills.map((b, k) => (k === i ? { ...b, ...patch } : b)) });
   return (
@@ -198,10 +248,12 @@ function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; 
       <div className="actions">
         <button className="primary" onClick={() => update({ bills: [...s.bills, { id: uuid(), periodStart: '', periodEnd: '', kwh: NaN, totalVnd: NaN, tariffId: s.tariffId, source: 'manual', ocrConfidence: null, confirmedBy: confirmer, confirmedAt: new Date().toISOString() }] })}>{t('survey.bills.add')}</button>
       </div>
-      {ocr && (
-        <label className="field">{t('survey.bills.ocr')}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={async (e) => {
+      {(
+        <label className="field">{ocr === 'server' ? t('survey.bills.ocr') : t('survey.bills.ocrSim')}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={async (e) => {
           const f = e.target.files?.[0]; if (!f) return;
-          const r = await extractBillOnServer(f, leadId);
+          const last = s.bills.filter((b) => b.periodEnd).map((b) => b.periodEnd).sort().pop();
+          const start = last ? addDays(last, 1) : `${localDate(new Date()).slice(0, 7)}-01`;
+          const r = ocr === 'server' ? await extractBillOnServer(f, leadId) : await simulatedBillOcr(f, { start, end: `${start.slice(0, 8)}28` });
           if (!r.ok) { setCsvErr(r.error); return; }
           setCsvErr(null);
           update({ bills: [...s.bills, extractionToBill(uuid(), r.value, s.tariffId)] });

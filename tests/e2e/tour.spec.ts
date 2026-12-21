@@ -14,6 +14,8 @@ function watch(page: Page): string[] {
 async function shot(page: Page, name: string) {
   const project = test.info().project.name;
   await page.screenshot({ path: `screenshots/${project}/${name}.png`, fullPage: true });
+  // small JPEG copy that CI prints into the job log for reviewers who cannot download artifacts
+  await page.screenshot({ path: `screenshots-log/${project}/${name}.jpg`, fullPage: true, type: 'jpeg', quality: 30 });
   const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
   expect(scroll, `${name}: page must not scroll horizontally`).toBeLessThanOrEqual(width + 1);
   const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, select, input:not([type=checkbox]):not([type=radio]):not([type=file]), summary')]
@@ -31,7 +33,7 @@ test('manager tour: every page after loading the sample pipeline', async ({ page
   await page.getByRole('button', { name: 'Load sample pipeline' }).click();
   await expect(page.getByText('1 won · 1 lost')).toBeVisible({ timeout: 30000 });
   await shot(page, '01-dashboard');
-  for (const [link, name, marker] of [['Inbox', '02-inbox', 'Tasks assigned to me'], ['Pipeline', '03-pipeline', 'Pipeline'], ['Leads', '04-leads', 'Trần Minh Khoa'], ['Follow-ups', '05-followups', null], ['Tasks', '06-tasks', 'Confirm roof structure photos'], ['Catalog & prices', '07-data', null], ['Approvals', '08-approvals', null], ['Audit log', '09-audit', 'Channel outbox']] as const) {
+  for (const [link, name, marker] of [['Inbox', '02-inbox', 'Tasks assigned to me'], ['Pipeline', '03-pipeline', 'Pipeline'], ['Leads', '04-leads', 'Trần Minh Khoa'], ['Follow-ups', '05-followups', null], ['Tasks', '06-tasks', 'Confirm roof structure photos'], ['Catalog & prices', '07-data', null], ['Approvals', '08-approvals', null], ['Disputes', '09a-disputes', null], ['Audit log', '09-audit', 'Channel outbox']] as const) {
     const l = page.getByRole('link', { name: link, exact: true });
     if ((await l.count()) === 0) continue;
     await l.click();

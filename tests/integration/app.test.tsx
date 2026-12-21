@@ -218,4 +218,38 @@ describe('DEMO app flows (jsdom)', () => {
     await user.click(screen.getByRole('button', { name: 'Record decision' }));
     expect(await screen.findByText('Decided')).toBeInTheDocument();
   }, 30000);
+
+  it('DEMO simulations: PVGIS outage keeps the survey and falls back; simulated OCR bill needs confirmation; offline draft is encrypted and syncs', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Sales An/);
+    await createLead(user, 'Ly Thanh Son', '0965432100');
+    await screen.findByRole('heading', { name: /Ly Thanh Son/ });
+    await user.click(screen.getByRole('link', { name: 'Open survey wizard' }));
+    await user.click(await screen.findByRole('button', { name: /2\. Site & GPS/ }));
+    await user.type(screen.getByLabelText(/Latitude/), '10.8');
+    await user.type(screen.getByLabelText(/Longitude/), '106.7');
+    await user.click(screen.getByRole('button', { name: /3\. Roof planes/ }));
+    await user.click(screen.getByRole('button', { name: 'Add roof plane' }));
+    await user.selectOptions(screen.getByLabelText('DEMO: simulated PVGIS behaviour'), 'timeout');
+    await user.click(screen.getByRole('button', { name: 'Fetch PVGIS yield (simulated)' }));
+    expect(await screen.findByText(/PVGIS timed out/)).toBeInTheDocument();
+    expect(screen.getByText(/The survey is saved/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('DEMO: simulated PVGIS behaviour'), 'ok');
+    await user.click(screen.getByRole('button', { name: 'Fetch PVGIS yield (simulated)' }));
+    await waitFor(() => expect(screen.queryByText(/PVGIS timed out/)).not.toBeInTheDocument());
+    expect((await screen.findAllByText(/simulated/i)).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /4\. Bills & load/ }));
+    const file = new File([new Uint8Array(1234)], 'bill-nov.jpg', { type: 'image/jpeg' });
+    await user.upload(screen.getByLabelText(/Read a bill photo \(simulated OCR/), file);
+    const confirm = await screen.findByRole('button', { name: 'Confirm OCR value' });
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm OCR value' })).not.toBeInTheDocument());
+    // go offline (simulated): the next save is kept encrypted on the device, then synced
+    await user.click(screen.getByLabelText('DEMO: simulate being offline'));
+    await user.click(screen.getByRole('button', { name: /5\. Goals/ }));
+    expect(await screen.findByText(/Saved on this device only \(simulated offline\), encrypted/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText('DEMO: simulate being offline'));
+    await user.click(screen.getByRole('button', { name: 'Sync draft now' }));
+    await waitFor(() => expect(screen.queryByText(/Saved on this device only/)).not.toBeInTheDocument());
+  }, 30000);
 });

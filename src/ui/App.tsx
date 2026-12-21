@@ -12,6 +12,7 @@ import { LeadDetailPage } from './pages/LeadDetailPage';
 import { SurveyWizard } from './pages/SurveyWizard';
 import { FollowupsPage } from './pages/FollowupsPage';
 import { TasksPage } from './pages/TasksPage';
+import { draftVault } from './offline';
 import { InboxPage } from './pages/InboxPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PipelinePage } from './pages/PipelinePage';
@@ -46,7 +47,7 @@ function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clo
     if (!u) return null;
     const session: Session = { uid: u.uid, tenantId: DEMO_TENANT, role: u.role, displayName: u.name, email: `${u.uid}@demo.invalid` };
     const service = new SalesService(store, session, demoServerApi(store, () => session, now), now);
-    return { service, session, mode: 'demo', signOut: () => { sess.del(DEMO_USER_KEY); setUid(null); } };
+    return { service, session, mode: 'demo', signOut: () => { sess.del(DEMO_USER_KEY); void draftVault.wipe(); setUid(null); } };
   }, [uid, store, now]);
   if (!ready) return <p>{t('app.loading')}</p>;
   if (!ctx) {
