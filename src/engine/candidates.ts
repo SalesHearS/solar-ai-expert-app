@@ -14,12 +14,12 @@ import type { BessSpec, InverterSpec, ModuleSpec } from './equipment';
 import { packModules } from './geometry';
 import { validateRoofPlane, type RoofPlaneInput } from './roof';
 import { designMultiPlane, stringLimits, stringableCounts, type MultiPlaneDesign, type SiteTemperatures, type StringDesign } from './electrical';
-import { monthlyProduction, type YieldSource } from './yieldModel';
+import { flatHourlyFromMonthly, monthlyProduction, syntheticHourlyProfile, type YieldSource } from './yieldModel';
 import { intervalBalance, monthlyScenario } from './energy';
 import { checkPricebook, priceOf, type Pricebook } from './pricebook';
 import { computeCapex, sensitivity, summarise, type BomLine, type CapexResult, type CashflowInput, type FinanceSummary, type SensitivityRow } from './finance';
-import { monthlyEnergyCharge, validateTariff, type Tariff } from './tariff';
-import { bessUnitsForBackup } from './bess';
+import { annualChargeFromHourly, monthlyEnergyCharge, validateTariff, type Tariff } from './tariff';
+import { bankOf, bessUnitsForBackup, simulateBess } from './bess';
 import { ENGINE_VERSION } from './version';
 
 export interface Goals {
@@ -39,6 +39,8 @@ export interface FinanceAssumptions {
   opexPctOfCapexPerYear: number;
   opexEscalationPct: number;
   inverterReplacementYear: number | null;
+  /** Year (end of) in which a battery is replaced at today's price; null = no replacement in the period. */
+  bessReplacementYear?: number | null;
   contingencyPct: number;
   approvedDiscountVnd: number;
   /** Share of monthly load assumed to occur during PV hours when no interval data exists (scenario). */
@@ -73,6 +75,8 @@ export interface EngineInput {
   goals: Goals;
   finance: FinanceAssumptions;
   temps: SiteTemperatures;
+  /** Grid export cap at the connection point in kW: 0 = zero-export, null/undefined = no cap. */
+  exportLimitKw?: number | null;
   packing: { moduleGapM: number; rowGapM: number };
 }
 
@@ -91,12 +95,32 @@ export interface Candidate {
   monthlyPvKwh: number[];
   annualSelfKwh: number;
   annualExportKwh: number;
+  /** PV energy thrown away because of the export limit (0 when there is no limit). */
+  annualCurtailedKwh: number;
+  /** Share of the annual load met by PV (and battery) on site. */
+  selfSufficiencyRatio: number | null;
   selfConsumptionRatio: number | null;
   selfUseState: VerificationState;
   year1SavingsVnd: number;
+  bessDispatch: BessDispatchSummary | null;
   capex: CapexResult;
   finance: FinanceSummary;
   sensitivity: SensitivityRow[];
+}
+
+export interface BessDispatchSummary {
+  units: number;
+  capacityKwh: number;
+  reservePct: number;
+  annualChargeKwh: number;
+  annualDischargeKwh: number;
+  lossesKwh: number;
+  /** Year-1 bill savings attributable to the battery alone (in addition to the PV savings). */
+  year1SavingsVnd: number;
+  incrementalNpvVnd: number;
+  /** Average stored energy (kWh) for each hour of the day over the year, for charts. */
+  avgSocByHourKwh: number[];
+  state: VerificationState;
 }
 
 export type OptionTier = 'economy' | 'balanced' | 'premium';
@@ -221,30 +245,35 @@ export function generateOptions(input: EngineInput): EngineOutput {
         monthlyProduction(pp.kwp, yields.get(pp.planeId)!, plane.shadingLoss).forEach((v, i) => { monthly[i] = monthly[i]! + v; });
       }
       const dcKwp = (n * mod.stcWp) / 1000;
+      const exportLimit = input.exportLimitKw ?? null;
+      const annualLoad = sum(input.load.monthlyKwh);
       let annualSelf: number;
       let annualExport: number;
+      let annualCurtailed: number;
       let scr: number | null;
-      let monthlySelf: number[];
+      let year1Savings: number;
       if (hasInterval) {
-        const annualPv = sum(monthly);
-        const shapeTotal = sum(input.hourlyPvPerKwp!);
-        const pvDc = input.hourlyPvPerKwp!.map((v) => (shapeTotal > 0 ? (v / shapeTotal) * annualPv : 0));
-        // Monthly yields already include inverter losses; pass efficiency 100% and apply only AC clipping.
-        const bal = intervalBalance(pvDc, input.load.hourlyKwh!, 60, { acKw: best.inv.acKw * best.count, efficiencyPct: 100 }, yieldState);
+        const pvDc = scaleShape(input.hourlyPvPerKwp!, sum(monthly));
+        // Monthly yields already include inverter losses; pass efficiency 100% and apply only AC clipping and the export cap.
+        const bal = intervalBalance(pvDc, input.load.hourlyKwh!, 60, { acKw: best.inv.acKw * best.count, efficiencyPct: 100, exportLimitKw: exportLimit }, yieldState);
         if (hasErrors(bal.issues)) continue;
         annualSelf = bal.totals.self;
         annualExport = bal.totals.gridExport;
-        scr = bal.selfConsumptionRatio;
-        monthlySelf = monthlyFromHourly(bal.self);
+        annualCurtailed = bal.totals.curtailed;
+        scr = bal.totals.pvAc + bal.totals.curtailed > 0 ? bal.totals.self / (bal.totals.pvAc + bal.totals.curtailed) : null;
+        year1Savings = annualChargeFromHourly(input.tariff, input.load.hourlyKwh!) - annualChargeFromHourly(input.tariff, bal.gridImport);
       } else {
         const sc = monthlyScenario(monthly, input.load.monthlyKwh, input.finance.assumedDaytimeLoadShare);
         if (hasErrors(sc.issues)) continue;
         annualSelf = sum(sc.monthlySelfKwh);
-        annualExport = sum(sc.monthlyExportKwh);
+        const surplus = sum(sc.monthlyExportKwh);
+        // Without interval data only zero-export can be split exactly (all surplus is curtailed).
+        annualExport = exportLimit === 0 ? 0 : surplus;
+        annualCurtailed = exportLimit === 0 ? surplus : 0;
         scr = sc.selfConsumptionRatio;
-        monthlySelf = sc.monthlySelfKwh;
+        year1Savings = savingsVnd(input.tariff, input.load.monthlyKwh, sc.monthlySelfKwh);
       }
-      const year1Savings = savingsVnd(input.tariff, input.load.monthlyKwh, monthlySelf);
+      const ssr = annualLoad > 0 ? annualSelf / annualLoad : null;
       const lines: BomLine[] = [bomLine(pb, mod.sku, `${mod.brand} ${mod.model} ${mod.stcWp} Wp`, 'module', n, 'pcs'), bomLine(pb, best.inv.sku, `${best.inv.brand} ${best.inv.model} ${best.inv.acKw} kW`, 'inverter', best.count, 'pcs')];
       if (input.mountingSkuPerModule) lines.push(bomLine(pb, input.mountingSkuPerModule, 'Mounting kit (per module)', 'mounting', n, 'set'));
       if (input.bosSkuPerKwp) lines.push(bomLine(pb, input.bosSkuPerKwp, 'Balance of system (cables, protection, per kWp)', 'bos', Math.round(dcKwp * 1000) / 1000, 'kWp'));
@@ -253,8 +282,8 @@ export function generateOptions(input: EngineInput): EngineOutput {
       const cf = cashflowInput(input, capex.totalVnd, year1Savings, priceOf(pb, best.inv.sku)!.unitSell * best.count);
       candidates.push({
         module: mod, moduleCount: n, dcKwp, inverter: best.inv, inverterCount: best.count, strings: best.design, stringPlan: best.plan, bess: null, perPlane,
-        annualPvKwh: sum(monthly), monthlyPvKwh: monthly, annualSelfKwh: annualSelf, annualExportKwh: annualExport, selfConsumptionRatio: scr, selfUseState,
-        year1SavingsVnd: year1Savings, capex, finance: summarise(capex.totalVnd, cf, input.finance.discountRatePct), sensitivity: sensitivity(capex.totalVnd, cf, input.finance.discountRatePct),
+        annualPvKwh: sum(monthly), monthlyPvKwh: monthly, annualSelfKwh: annualSelf, annualExportKwh: annualExport, annualCurtailedKwh: annualCurtailed, selfSufficiencyRatio: ssr, selfConsumptionRatio: scr, selfUseState,
+        year1SavingsVnd: year1Savings, bessDispatch: null, capex, finance: summarise(capex.totalVnd, cf, input.finance.discountRatePct), sensitivity: sensitivity(capex.totalVnd, cf, input.finance.discountRatePct),
       });
     }
   }
@@ -264,24 +293,76 @@ export function generateOptions(input: EngineInput): EngineOutput {
     return { ...emptyOut(), candidatesEvaluated: evaluated, maxModulesByModule: maxByModule };
   }
 
-  const options = selectOptions(candidates, input, issues);
+  if ((input.exportLimitKw ?? null) !== null && input.exportLimitKw! > 0 && !hasInterval) issues.push(issue('EXPORT_SPLIT_UNVERIFIED', 'warning', 'Export limit set but no interval data: the split between exported and curtailed energy is not known (no export revenue is counted either way).'));
+  const options = selectOptions(candidates, input, issues, { hasInterval, yieldState });
   return { engineVersion: ENGINE_VERSION, options, candidatesEvaluated: evaluated, validCandidates: candidates.length, maxModulesByModule: maxByModule, yieldState, selfUseState, issues, blocked: false, missingData };
 }
 
-function objectiveText(tier: OptionTier): string {
-  return tier === 'economy' ? 'Shortest simple payback within budget' : tier === 'balanced' ? 'Highest net present value (no export revenue counted)' : 'Largest roof-fitting system; battery only for a stated backup objective';
+function scaleShape(shape: readonly number[], total: number): number[] {
+  const t = sum(shape);
+  return shape.map((v) => (t > 0 ? (v / t) * total : 0));
 }
 
-function monthlyFromHourly(hourly: readonly number[]): number[] {
-  const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  const out: number[] = [];
-  let idx = 0;
-  for (const d of days) {
-    let s = 0;
-    for (let k = 0; k < d * 24; k++) s += hourly[idx++] ?? 0;
-    out.push(s);
-  }
-  return out;
+/** Daytime/night load shape matching the assumed daytime share (06:00–18:00 = daytime). Scenario only. */
+function dayShapeFor(daytimeShare: number): number[] {
+  return Array.from({ length: 24 }, (_, h) => (h >= 6 && h < 18 ? daytimeShare / 12 : (1 - daytimeShare) / 12));
+}
+
+/** Hourly PV (AC, after clipping) and load series for battery dispatch; synthetic and UNVERIFIED without interval data. */
+function hourlySeries(input: EngineInput, c: Candidate, hasInterval: boolean): { pvAc: number[]; load: number[] } {
+  const pvDc = hasInterval ? scaleShape(input.hourlyPvPerKwp!, c.annualPvKwh) : syntheticHourlyProfile(c.monthlyPvKwh).values;
+  const cap = c.inverter.acKw * c.inverterCount;
+  const load = hasInterval ? [...input.load.hourlyKwh!] : flatHourlyFromMonthly(input.load.monthlyKwh, dayShapeFor(input.finance.assumedDaytimeLoadShare));
+  return { pvAc: pvDc.map((v) => Math.min(v, cap)), load };
+}
+
+/** Add a battery bank to a candidate, simulate hourly SOC dispatch and price the extra savings. Null if invalid. */
+export function withBattery(input: EngineInput, base: Candidate, spec: BessSpec, units: number, reservePct: number, hasInterval: boolean, state: VerificationState): Candidate | null {
+  const pb = input.pricebook!;
+  const pbItem = priceOf(pb, spec.sku);
+  if (!pbItem || units < 1) return null;
+  const { pvAc, load } = hourlySeries(input, base, hasInterval);
+  const exportLimit = input.exportLimitKw ?? null;
+  const bank = bankOf(spec, units);
+  const sim = simulateBess(pvAc, load, 60, bank, { initialSocPct: Math.min(spec.maxSocPct, Math.max(spec.minSocPct, reservePct)), reservePct, ageYears: 0, exportLimitKw: exportLimit });
+  if (!sim.ok) return null;
+  const importNoBattery = pvAc.map((p, i) => Math.max(load[i]! - p, 0));
+  const bessSavings = Math.max(0, annualChargeFromHourly(input.tariff, importNoBattery) - annualChargeFromHourly(input.tariff, sim.gridImport));
+  const lines = [...base.capex.lines.map(({ amountVnd: _a, laborVnd: _l, shippingVnd: _s, vatVnd: _v, costVnd: _c, ...l }) => l), bomLine(pb, spec.sku, `${spec.brand} ${spec.model} ${spec.usableKwh} kWh battery`, 'bess', units, 'pcs')];
+  const capex = computeCapex({ lines, contingencyPct: input.finance.contingencyPct, approvedDiscountVnd: input.finance.approvedDiscountVnd });
+  if (hasErrors(capex.issues)) return null;
+  const replYear = input.finance.bessReplacementYear ?? null;
+  const cf = cashflowInput(input, capex.totalVnd, base.year1SavingsVnd, priceOf(pb, base.inverter.sku)!.unitSell * base.inverterCount);
+  const cfB: CashflowInput = {
+    ...cf,
+    replacements: [...cf.replacements, ...(replYear !== null && replYear <= input.finance.years ? [{ year: replYear, costVnd: pbItem.unitSell * units, label: 'Battery replacement (today\'s price, no escalation)' }] : [])],
+    bess: { year1SavingsVnd: bessSavings, degradationPctPerYear: spec.degradationPctPerYear, replacementYear: replYear },
+  };
+  const finance = summarise(capex.totalVnd, cfB, input.finance.discountRatePct);
+  const avg = Array.from({ length: 24 }, () => 0);
+  sim.socKwh.forEach((v, i) => { avg[i % 24] = avg[i % 24]! + v; });
+  const days = sim.socKwh.length / 24;
+  const annualLoad = sum(input.load.monthlyKwh);
+  // PV-only self use is kept from the base candidate (its own method); the battery adds its discharge on top.
+  const self = base.annualSelfKwh + sim.totals.discharge;
+  return {
+    ...base,
+    bess: { spec, units }, capex, finance, sensitivity: sensitivity(capex.totalVnd, cfB, input.finance.discountRatePct),
+    annualSelfKwh: self,
+    annualExportKwh: Math.max(0, base.annualExportKwh - sim.totals.charge),
+    annualCurtailedKwh: exportLimit === null ? 0 : sim.totals.curtailed,
+    selfSufficiencyRatio: annualLoad > 0 ? Math.min(1, self / annualLoad) : null,
+    selfConsumptionRatio: base.annualPvKwh > 0 ? Math.min(1, (base.annualSelfKwh + sim.totals.charge) / base.annualPvKwh) : null,
+    bessDispatch: {
+      units, capacityKwh: sim.capacityKwh, reservePct, annualChargeKwh: sim.totals.charge, annualDischargeKwh: sim.totals.discharge, lossesKwh: sim.totals.losses,
+      year1SavingsVnd: bessSavings, incrementalNpvVnd: finance.npvVnd - base.finance.npvVnd,
+      avgSocByHourKwh: avg.map((v) => (days > 0 ? v / days : 0)), state,
+    },
+  };
+}
+
+function objectiveText(tier: OptionTier): string {
+  return tier === 'economy' ? 'Shortest simple payback within budget' : tier === 'balanced' ? 'Most on-site use among designs within 10% of the best NPV' : 'Largest roof-fitting system; battery for a backup objective or a measured saving';
 }
 
 /** Year-1 bill savings: bill(load) - bill(load - self) per month, using flat/tiered tariff rules. */
@@ -323,7 +404,7 @@ function fmtVnd(v: number): string {
   return `${Math.round(v).toLocaleString('en-US')} VND`;
 }
 
-function selectOptions(cands: Candidate[], input: EngineInput, issues: EngineIssue[]): Option[] {
+function selectOptions(cands: Candidate[], input: EngineInput, issues: EngineIssue[], ctx: { hasInterval: boolean; yieldState: VerificationState }): Option[] {
   const budget = input.goals.budgetVnd;
   const withinBudget = budget ? cands.filter((c) => c.capex.totalVnd <= budget) : cands;
   const pbOrInf = (c: Candidate) => c.finance.simplePaybackYears ?? Infinity;
@@ -342,35 +423,57 @@ function selectOptions(cands: Candidate[], input: EngineInput, issues: EngineIss
   }
   if (economy.finance.simplePaybackYears === null) econExpl.push('Savings do not recover the investment within the analysis period.');
 
-  // Balanced
-  const balanced = [...cands].sort((a, b) => b.finance.npvVnd - a.finance.npvVnd || a.capex.totalVnd - b.capex.totalVnd)[0]!;
-  const balExpl = [`Maximises NPV at a ${input.finance.discountRatePct}% discount rate over ${input.finance.years} years.`, 'Exported energy earns nothing in this model, so capacity beyond on-site use lowers NPV.'];
-  if (balanced.finance.npvVnd < 0) balExpl.push('Even the best design has a negative NPV under these assumptions.');
+  // Balanced: weigh self-use and NPV. Constraint: NPV within 10% of the best NPV; objective: highest self-sufficiency.
+  const bestNpv = Math.max(...cands.map((c) => c.finance.npvVnd));
+  const pct = (v: number | null) => (v === null ? 'n/a' : `${Math.round(v * 100)}%`);
+  let balanced: Candidate;
+  const balExpl: string[] = [];
+  if (bestNpv > 0) {
+    const floor = bestNpv * 0.9;
+    const pool = cands.filter((c) => c.finance.npvVnd >= floor);
+    balanced = [...pool].sort((a, b) => (b.selfSufficiencyRatio ?? 0) - (a.selfSufficiencyRatio ?? 0) || b.finance.npvVnd - a.finance.npvVnd || a.capex.totalVnd - b.capex.totalVnd)[0]!;
+    balExpl.push(`Among ${pool.length} design(s) with NPV of at least ${fmtVnd(floor)} (90% of the best, ${fmtVnd(bestNpv)}), this one covers the most of the annual load on site (${pct(balanced.selfSufficiencyRatio)}).`);
+    balExpl.push(`NPV at a ${input.finance.discountRatePct}% discount rate over ${input.finance.years} years; exported energy earns nothing, so capacity beyond on-site use lowers NPV.`);
+  } else {
+    balanced = [...cands].sort((a, b) => b.finance.npvVnd - a.finance.npvVnd || a.capex.totalVnd - b.capex.totalVnd)[0]!;
+    balExpl.push('No design has a positive NPV under these assumptions; showing the design with the least negative NPV.');
+  }
+  if (balanced.selfUseState !== 'VERIFIED') balExpl.push(`On-site use is ${balanced.selfUseState} (no measured interval load), so the self-use weighting is indicative.`);
 
-  // Premium
+  // Premium: largest roof-fitting array; battery for a stated backup objective, or when interval data shows it pays.
   const premium = [...cands].sort((a, b) => b.dcKwp - a.dcKwp || b.finance.npvVnd - a.finance.npvVnd)[0]!;
   const premExpl = ['Uses the full measured roof capacity that passes the preliminary electrical checks.'];
   let premiumCand: Candidate = premium;
   const g = input.goals;
-  if (g.priority === 'backup' && g.criticalLoadKw && g.backupHours && input.bess.length > 0) {
-    const spec = [...input.bess].sort((a, b) => b.usableKwh - a.usableKwh)[0]!;
-    const units = bessUnitsForBackup(spec, g.criticalLoadKw, g.backupHours, Math.max(spec.minSocPct + 30, spec.minSocPct));
-    const pbItem = priceOf(input.pricebook!, spec.sku);
-    if (pbItem && units > 0) {
-      const lines = [...premium.capex.lines.map(({ amountVnd: _a, laborVnd: _l, shippingVnd: _s, vatVnd: _v, costVnd: _c, ...l }) => l), bomLine(input.pricebook!, spec.sku, `${spec.brand} ${spec.model} ${spec.usableKwh} kWh battery`, 'bess', units, 'pcs')];
-      const capex = computeCapex({ lines, contingencyPct: input.finance.contingencyPct, approvedDiscountVnd: input.finance.approvedDiscountVnd });
-      const cf = cashflowInput(input, capex.totalVnd, premium.year1SavingsVnd, priceOf(input.pricebook!, premium.inverter.sku)!.unitSell * premium.inverterCount);
-      premiumCand = { ...premium, bess: { spec, units }, capex, finance: summarise(capex.totalVnd, cf, input.finance.discountRatePct), sensitivity: sensitivity(capex.totalVnd, cf, input.finance.discountRatePct) };
-      premExpl.push(`Adds ${units} × ${spec.usableKwh} kWh battery to carry ${g.criticalLoadKw} kW of critical load for ${g.backupHours} h from the reserve band (sizing screen only).`);
-      premExpl.push('Battery savings from time-shifting are not counted; the battery is justified by the backup objective, not by bill savings.');
+  const spec = input.bess.length ? [...input.bess].sort((a, b) => b.usableKwh - a.usableKwh || a.sku.localeCompare(b.sku))[0]! : null;
+  const priced = spec ? !!priceOf(input.pricebook!, spec.sku) : false;
+  const batteryState: VerificationState = ctx.hasInterval ? ctx.yieldState : 'UNVERIFIED';
+  if (g.priority === 'backup' && g.criticalLoadKw && g.backupHours && spec && priced) {
+    const reserve = Math.min(spec.maxSocPct, spec.minSocPct + 30);
+    const units = bessUnitsForBackup(spec, g.criticalLoadKw, g.backupHours, reserve);
+    const withB = units > 0 && Number.isFinite(units) ? withBattery(input, premium, spec, units, reserve, ctx.hasInterval, batteryState) : null;
+    if (withB) {
+      premiumCand = withB;
+      premExpl.push(`Adds ${units} × ${spec.usableKwh} kWh battery to carry ${g.criticalLoadKw} kW of critical load for ${g.backupHours} h from a ${reserve}% reserve (sizing screen only).`);
+      premExpl.push(`Hourly SOC simulation: the battery also shifts ${Math.round(withB.bessDispatch!.annualDischargeKwh).toLocaleString('en-US')} kWh/yr to the evening, worth ${fmtVnd(withB.bessDispatch!.year1SavingsVnd)} in year 1 (${batteryState}${ctx.hasInterval ? '' : ': synthetic hourly shapes, no interval data'}).`);
     } else {
-      premExpl.push('Backup was requested but the battery has no approved price; battery not proposed.');
+      premExpl.push('Backup was requested but the battery could not be sized or simulated; battery not proposed.');
     }
   } else if (g.priority === 'backup') {
-    premExpl.push('Backup was requested but critical load, backup hours or an approved battery is missing; battery not proposed.');
+    premExpl.push('Backup was requested but critical load, backup hours or an approved, priced battery is missing; battery not proposed.');
+  } else if (spec && priced && ctx.hasInterval) {
+    const tries = [1, 2, 3].map((u) => withBattery(input, premium, spec, u, spec.minSocPct, true, batteryState)).filter((c): c is Candidate => c !== null);
+    const bestB = [...tries].sort((a, b) => b.bessDispatch!.incrementalNpvVnd - a.bessDispatch!.incrementalNpvVnd)[0];
+    if (bestB && bestB.bessDispatch!.incrementalNpvVnd > 0) {
+      premiumCand = bestB;
+      premExpl.push(`Measured interval load shows a battery pays: ${bestB.bessDispatch!.units} × ${spec.usableKwh} kWh adds ${fmtVnd(bestB.bessDispatch!.incrementalNpvVnd)} of NPV (year-1 battery savings ${fmtVnd(bestB.bessDispatch!.year1SavingsVnd)}).`);
+    } else {
+      premExpl.push('Interval data shows a battery would not pay for itself here, so none is proposed.');
+    }
   } else {
-    premExpl.push('No backup objective stated, so no battery is proposed.');
+    premExpl.push(ctx.hasInterval ? 'No approved, priced battery in the catalog, so none is proposed.' : 'No backup objective and no measured interval load, so a battery\'s saving cannot be shown; none is proposed.');
   }
+  if ((input.exportLimitKw ?? null) !== null) premExpl.push(input.exportLimitKw === 0 ? `Zero-export site: ${Math.round(premiumCand.annualCurtailedKwh).toLocaleString('en-US')} kWh/yr of surplus is curtailed.` : `Export limited to ${input.exportLimitKw} kW at the connection point.`);
   if (g.wantsExpansion) premExpl.push('Customer wants room to expand: the full roof is used now, so later expansion needs another roof area.');
 
   const same = (a: Candidate, b: Candidate) => a.module.sku === b.module.sku && a.moduleCount === b.moduleCount && !a.bess && !b.bess;

@@ -20,7 +20,9 @@ export interface BillEntry {
   confirmedAt: string | null;
 }
 
-export interface SiteInfo { address: string; mapsUrl: string; lat: number | null; lon: number | null; gpsAccuracyM: number | null; gpsCapturedAt: string | null; buildingType: string; phase: 1 | 3 | null }
+export interface SiteInfo { address: string; mapsUrl: string; lat: number | null; lon: number | null; gpsAccuracyM: number | null; gpsCapturedAt: string | null; buildingType: string; phase: 1 | 3 | null;
+  /** Export cap at the connection point (kW): 0 = zero-export, null = no cap known/applied. Optional for older surveys. */
+  exportLimitKw?: number | null }
 
 export interface Survey {
   id: string;
@@ -149,6 +151,8 @@ export function buildEngineInput(p: BuildInputParams): { input: EngineInput; ass
     `PV degradation ${p.finance.pvDegradationPctPerYear}% per year; O&M ${p.finance.opexPctOfCapexPerYear}% of CAPEX per year escalating ${p.finance.opexEscalationPct}%.`,
     p.finance.inverterReplacementYear ? `Inverter replaced in year ${p.finance.inverterReplacementYear} at today's price.` : 'No inverter replacement modelled.',
     'No revenue from exported electricity is included.',
+    p.survey.site.exportLimitKw === 0 ? 'Zero-export connection: PV surplus is curtailed by the inverter.' : p.survey.site.exportLimitKw ? `Grid export capped at ${p.survey.site.exportLimitKw} kW; surplus above the cap is curtailed.` : 'No export cap applied (export earns nothing either way).',
+    p.finance.bessReplacementYear ? `If a battery is proposed, it is replaced in year ${p.finance.bessReplacementYear} at today's price; battery savings fade with its degradation.` : 'No battery replacement modelled.',
     hourly ? 'Self-consumption computed hour by hour from the supplied interval load data.' : `Self-consumption is a scenario: ${Math.round(p.finance.assumedDaytimeLoadShare * 100)}% of monthly load assumed to occur during PV production hours (UNVERIFIED).`,
     `Preliminary string check temperatures: ${p.temps.minCellTempC} °C (cold Voc) and ${p.temps.maxCellTempC} °C (hot Vmp).`,
     `Contingency ${p.finance.contingencyPct}% of pre-tax cost.`,
@@ -162,7 +166,7 @@ export function buildEngineInput(p: BuildInputParams): { input: EngineInput; ass
       ...p.catalog, pricebook: p.pricebook, tariff: p.tariff,
       load: { ...load, hourlyKwh: hourly },
       goals: { budgetVnd: p.survey.goals.budgetVnd, priority: p.survey.goals.priority, criticalLoadKw: p.survey.goals.criticalLoadKw, backupHours: p.survey.goals.backupHours, wantsExpansion: p.survey.goals.wantsExpansion },
-      finance: p.finance, temps: p.temps, packing: { moduleGapM: 0.02, rowGapM: 0.3 },
+      finance: p.finance, temps: p.temps, exportLimitKw: p.survey.site.exportLimitKw ?? null, packing: { moduleGapM: 0.02, rowGapM: 0.3 },
     },
     assumptions,
     issues,

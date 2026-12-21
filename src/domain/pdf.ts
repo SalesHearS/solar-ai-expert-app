@@ -110,7 +110,8 @@ export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: 
     const d = o.design;
     if (!d) { w.text('No design available for this option.'); continue; }
     w.text(`${d.moduleCount} × ${d.module.label} (${d.module.stcWp} Wp) = ${d.dcKwp} kWp DC; ${d.inverter.count} × ${d.inverter.label} (${d.inverter.acKw} kW AC); strings per plane: ${(d.stringPlan ?? []).map((p) => `${p.planeId} ${p.strings} × ${p.modulesPerString} on ${p.mppts} MPPT`).join(', ') || `${d.strings.strings} × ${d.strings.modulesPerString}`} (each roof orientation on its own MPPT).${d.bess ? ` Battery: ${d.bess.units} × ${d.bess.label} (${d.bess.usableKwh} kWh).` : ''}`);
-    w.text(`Estimated yield ${kwh(d.energy.annualPvKwh)}/yr; on-site use ${kwh(d.energy.annualSelfKwh)} (${pct(d.energy.selfConsumptionRatio)}, ${d.energy.selfUseState}); exported ${kwh(d.energy.annualExportKwh)} (no export revenue counted).`);
+    w.text(`Estimated yield ${kwh(d.energy.annualPvKwh)}/yr; on-site use ${kwh(d.energy.annualSelfKwh)} (${pct(d.energy.selfConsumptionRatio)}, ${d.energy.selfUseState}); exported ${kwh(d.energy.annualExportKwh)} (no export revenue counted)${d.energy.annualCurtailedKwh ? `; curtailed by export limit ${kwh(d.energy.annualCurtailedKwh)}` : ''}.`);
+    if (d.bessDispatch) w.text(`Battery hourly simulation (${d.bessDispatch.state}): ${d.bessDispatch.units} unit(s), ${d.bessDispatch.capacityKwh} kWh, reserve ${d.bessDispatch.reservePct}%; charges ${kwh(d.bessDispatch.annualChargeKwh)}, discharges ${kwh(d.bessDispatch.annualDischargeKwh)} per year (losses ${kwh(d.bessDispatch.lossesKwh)}); battery savings year 1 ${vnd(d.bessDispatch.year1SavingsVnd)}.`);
     w.gap(3);
     w.row(['SKU', 'Item', 'Qty', 'Unit price', 'Amount'], [90, 220, 50, 80, 85], true);
     for (const b of d.bom) w.row([b.sku, b.description, `${b.qty} ${b.unit}`, vnd(b.unitSellVnd), vnd(b.amountVnd)], [90, 220, 50, 80, 85]);

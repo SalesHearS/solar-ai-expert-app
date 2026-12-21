@@ -94,3 +94,20 @@ export function priceAt(t: Tariff, hour: number, weekday: number): number {
   if (!band) throw new Error(`No TOU band for hour ${hour}`);
   return band.vndPerKwh;
 }
+
+/** Reference start of a one-year hourly series (non-leap, local midnight 1 January). */
+export const REFERENCE_YEAR_START = '2026-01-01T00:00:00+07:00';
+const MONTH_HOURS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((d) => d * 24);
+
+/** Annual energy charge (incl. VAT) for 8760 hourly kWh: TOU per hour, flat/tiered per calendar month. */
+export function annualChargeFromHourly(t: Tariff, hourlyKwh: readonly number[], startIso: string = REFERENCE_YEAR_START): number {
+  if (t.kind === 'tou') return intervalEnergyCharge(t, startIso, 60, hourlyKwh);
+  let idx = 0;
+  let total = 0;
+  for (const h of MONTH_HOURS) {
+    let m = 0;
+    for (let k = 0; k < h; k++) m += hourlyKwh[idx++] ?? 0;
+    total += monthlyEnergyCharge(t, m);
+  }
+  return total;
+}

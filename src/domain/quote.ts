@@ -30,7 +30,8 @@ export interface OptionSnapshot {
     stringPlan: Array<{ planeId: string; modules: number; modulesPerString: number; strings: number; mppts: number }>;
     bess: { sku: string; label: string; usableKwh: number; units: number } | null;
     perPlane: Array<{ planeId: string; modules: number; kwp: number }>;
-    energy: { annualPvKwh: number; monthlyPvKwh: number[]; annualSelfKwh: number; annualExportKwh: number; selfConsumptionRatio: number | null; selfUseState: VerificationState };
+    energy: { annualPvKwh: number; monthlyPvKwh: number[]; annualSelfKwh: number; annualExportKwh: number; annualCurtailedKwh: number; selfConsumptionRatio: number | null; selfSufficiencyRatio: number | null; selfUseState: VerificationState };
+    bessDispatch: null | { units: number; capacityKwh: number; reservePct: number; annualChargeKwh: number; annualDischargeKwh: number; lossesKwh: number; year1SavingsVnd: number; incrementalNpvVnd: number; avgSocByHourKwh: number[]; state: VerificationState };
     bom: Array<{ sku: string; description: string; qty: number; unit: string; unitSellVnd: number; amountVnd: number; laborVnd: number; shippingVnd: number; vatVnd: number }>;
     capex: { equipmentVnd: number; laborVnd: number; shippingVnd: number; vatVnd: number; contingencyVnd: number; discountVnd: number; totalVnd: number };
     internal: { costVnd: number; marginVnd: number };
@@ -88,7 +89,8 @@ export function snapshotOptions(out: EngineOutput): OptionSnapshot[] {
         stringPlan: c.stringPlan.planes.map((p) => ({ ...p })),
         bess: c.bess ? { sku: c.bess.spec.sku, label: `${c.bess.spec.brand} ${c.bess.spec.model}`, usableKwh: c.bess.spec.usableKwh, units: c.bess.units } : null,
         perPlane: c.perPlane.map((p) => ({ ...p, kwp: round(p.kwp, 3) })),
-        energy: { annualPvKwh: Math.round(c.annualPvKwh), monthlyPvKwh: c.monthlyPvKwh.map((v) => Math.round(v)), annualSelfKwh: Math.round(c.annualSelfKwh), annualExportKwh: Math.round(c.annualExportKwh), selfConsumptionRatio: c.selfConsumptionRatio === null ? null : round(c.selfConsumptionRatio, 4), selfUseState: c.selfUseState },
+        energy: { annualPvKwh: Math.round(c.annualPvKwh), monthlyPvKwh: c.monthlyPvKwh.map((v) => Math.round(v)), annualSelfKwh: Math.round(c.annualSelfKwh), annualExportKwh: Math.round(c.annualExportKwh), annualCurtailedKwh: Math.round(c.annualCurtailedKwh), selfConsumptionRatio: c.selfConsumptionRatio === null ? null : round(c.selfConsumptionRatio, 4), selfSufficiencyRatio: c.selfSufficiencyRatio === null ? null : round(c.selfSufficiencyRatio, 4), selfUseState: c.selfUseState },
+        bessDispatch: c.bessDispatch ? { ...c.bessDispatch, capacityKwh: round(c.bessDispatch.capacityKwh, 2), annualChargeKwh: Math.round(c.bessDispatch.annualChargeKwh), annualDischargeKwh: Math.round(c.bessDispatch.annualDischargeKwh), lossesKwh: Math.round(c.bessDispatch.lossesKwh), avgSocByHourKwh: c.bessDispatch.avgSocByHourKwh.map((v) => round(v, 2)) } : null,
         bom: c.capex.lines.map((l) => ({ sku: l.sku, description: l.description, qty: l.qty, unit: l.unit, unitSellVnd: l.unitSellVnd, amountVnd: l.amountVnd, laborVnd: l.laborVnd, shippingVnd: l.shippingVnd, vatVnd: l.vatVnd })),
         capex: { equipmentVnd: c.capex.equipmentVnd, laborVnd: c.capex.laborVnd, shippingVnd: c.capex.shippingVnd, vatVnd: c.capex.vatVnd, contingencyVnd: c.capex.contingencyVnd, discountVnd: c.capex.discountVnd, totalVnd: c.capex.totalVnd },
         internal: { costVnd: c.capex.internalCostVnd, marginVnd: c.capex.marginVnd },

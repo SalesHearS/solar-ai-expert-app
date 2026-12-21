@@ -23,7 +23,8 @@ describe('three options', () => {
       expect(o.explanation.length).toBeGreaterThan(0);
     }
     const [eco, bal, prem] = out.options.map((o) => o.candidate!);
-    expect(bal!.finance.npvVnd).toBeGreaterThanOrEqual(eco!.finance.npvVnd);
+    // Balanced: within 10% of the best NPV (which is at least Economy's and Premium's NPV)
+    expect(bal!.finance.npvVnd).toBeGreaterThanOrEqual(0.9 * Math.max(eco!.finance.npvVnd, prem!.finance.npvVnd));
     expect(prem!.dcKwp).toBeGreaterThanOrEqual(bal!.dcKwp);
     expect(out.missingData.join(' ')).toMatch(/Hourly/);
   });

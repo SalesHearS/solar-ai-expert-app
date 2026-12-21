@@ -75,6 +75,11 @@ export interface CashflowInput {
   opexYear1Vnd: number;
   opexEscalationPct: number;
   replacements: Array<{ year: number; costVnd: number; label: string }>;
+  /**
+   * Optional battery savings stream (bill savings that only the battery delivers). It fades with battery
+   * degradation and its age resets when the battery is replaced at the end of `replacementYear`.
+   */
+  bess?: { year1SavingsVnd: number; degradationPctPerYear: number; replacementYear: number | null };
 }
 
 /** Net cash flows for years 1..N (index 0 = year 1). */
@@ -83,8 +88,11 @@ export function cashflows(i: CashflowInput): number[] {
   for (let t = 1; t <= i.years; t++) {
     const savings = i.year1SavingsVnd * (1 + i.priceEscalationPct / 100) ** (t - 1) * (1 - i.pvDegradationPctPerYear / 100) ** (t - 1);
     const opex = i.opexYear1Vnd * (1 + i.opexEscalationPct / 100) ** (t - 1);
+    const b = i.bess;
+    const age = b ? (b.replacementYear !== null && t > b.replacementYear ? t - 1 - b.replacementYear : t - 1) : 0;
+    const bessSavings = b ? b.year1SavingsVnd * (1 + i.priceEscalationPct / 100) ** (t - 1) * (1 - b.degradationPctPerYear / 100) ** age : 0;
     const repl = i.replacements.filter((r) => r.year === t).reduce((a, r) => a + r.costVnd, 0);
-    out.push(roundVnd(savings - opex - repl));
+    out.push(roundVnd(savings + bessSavings - opex - repl));
   }
   return out;
 }
@@ -167,7 +175,7 @@ export function sensitivity(capexVnd: number, cf: CashflowInput, discountRatePct
     for (const changePct of [-20, -10, 10, 20]) {
       const f = 1 + changePct / 100;
       const capex = variable === 'capex' ? roundVnd(capexVnd * f) : capexVnd;
-      const input = variable === 'capex' ? cf : { ...cf, year1SavingsVnd: cf.year1SavingsVnd * f };
+      const input = variable === 'capex' ? cf : { ...cf, year1SavingsVnd: cf.year1SavingsVnd * f, ...(cf.bess ? { bess: { ...cf.bess, year1SavingsVnd: cf.bess.year1SavingsVnd * f } } : {}) };
       const flows = cashflows(input);
       rows.push({ variable, changePct, npvVnd: npv(discountRatePct, capex, flows), simplePaybackYears: payback(capex, flows) });
     }

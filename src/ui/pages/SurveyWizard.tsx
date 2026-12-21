@@ -86,6 +86,7 @@ export function SurveyWizard() {
             <NumberInput label={t('survey.site.lat')} required min={-90} max={90} value={s.site.lat} onChange={(v) => update({ site: { ...s.site, lat: v } })} />
             <NumberInput label={t('survey.site.lon')} required min={-180} max={180} value={s.site.lon} onChange={(v) => update({ site: { ...s.site, lon: v } })} />
             <Select label={t('survey.site.building')} value={s.site.buildingType} onChange={(v) => update({ site: { ...s.site, buildingType: v } })} options={['house', 'shophouse', 'factory', 'warehouse', 'office', 'farm', 'other'].map((v) => ({ value: v, label: v }))} />
+            <NumberInput label={t('survey.site.exportLimit')} hint={t('survey.site.exportLimitHint')} value={s.site.exportLimitKw ?? null} min={0} step={0.1} onChange={(v) => update({ site: { ...s.site, exportLimitKw: v } })} />
             <Select label={t('survey.site.phase')} value={String(s.site.phase ?? '')} onChange={(v) => update({ site: { ...s.site, phase: v === '' ? null : (Number(v) as 1 | 3) } })} options={[{ value: '', label: '—' }, { value: '1', label: '1-phase' }, { value: '3', label: '3-phase' }]} />
           </div>
           <Issues issues={siteIssues} />

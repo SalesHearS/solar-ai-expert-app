@@ -14,6 +14,13 @@ export interface BessOptions {
   ageYears: number;
   /** If true, out-of-range initial SOC is clamped (with an issue) instead of rejected. */
   clampInitialSoc?: boolean;
+  /** Grid export cap in kW (0 = zero-export, null/undefined = no cap). Surplus above it is curtailed. */
+  exportLimitKw?: number | null;
+}
+
+/** Treat `units` identical batteries as one bank (capacity and power scale, SOC limits and efficiencies do not). */
+export function bankOf(spec: BessSpec, units: number): BessSpec {
+  return { ...spec, usableKwh: spec.usableKwh * units, maxChargeKw: spec.maxChargeKw * units, maxDischargeKw: spec.maxDischargeKw * units };
 }
 
 export interface BessResult {
@@ -25,7 +32,8 @@ export interface BessResult {
   gridImport: number[];
   gridExport: number[];
   directSelf: number[];
-  totals: { pvAc: number; load: number; directSelf: number; charge: number; discharge: number; gridImport: number; gridExport: number; losses: number; deltaStored: number };
+  curtailed: number[];
+  totals: { pvAc: number; load: number; directSelf: number; charge: number; discharge: number; gridImport: number; gridExport: number; curtailed: number; losses: number; deltaStored: number };
   issues: EngineIssue[];
 }
 
@@ -33,12 +41,14 @@ const sum = (a: readonly number[]) => a.reduce((s, v) => s + v, 0);
 
 export function simulateBess(pvAcKwh: readonly number[], loadKwh: readonly number[], intervalMinutes: number, spec: BessSpec, o: BessOptions): BessResult {
   const issues: EngineIssue[] = [];
-  const fail = (): BessResult => ({ ok: false, capacityKwh: 0, socKwh: [], chargeKwh: [], dischargeKwh: [], gridImport: [], gridExport: [], directSelf: [], totals: { pvAc: 0, load: 0, directSelf: 0, charge: 0, discharge: 0, gridImport: 0, gridExport: 0, losses: 0, deltaStored: 0 }, issues });
+  const fail = (): BessResult => ({ ok: false, capacityKwh: 0, socKwh: [], chargeKwh: [], dischargeKwh: [], gridImport: [], gridExport: [], directSelf: [], curtailed: [], totals: { pvAc: 0, load: 0, directSelf: 0, charge: 0, discharge: 0, gridImport: 0, gridExport: 0, curtailed: 0, losses: 0, deltaStored: 0 }, issues });
   if (!(spec.minSocPct >= 0 && spec.maxSocPct <= 100 && spec.minSocPct < spec.maxSocPct)) issues.push(issue('BESS_SOC_LIMITS_INVALID', 'error', 'BESS SOC limits must satisfy 0 ≤ min < max ≤ 100.'));
   if (!(spec.chargeEffPct > 0 && spec.chargeEffPct <= 100 && spec.dischargeEffPct > 0 && spec.dischargeEffPct <= 100)) issues.push(issue('BESS_EFFICIENCY_INVALID', 'error', 'BESS efficiencies must be in (0, 100] %.'));
   if (!(spec.usableKwh > 0 && spec.maxChargeKw > 0 && spec.maxDischargeKw > 0)) issues.push(issue('BESS_RATING_INVALID', 'error', 'BESS capacity and power ratings must be positive.'));
   if (!(o.reservePct >= 0 && o.reservePct <= 100)) issues.push(issue('BESS_RESERVE_INVALID', 'error', 'Backup reserve must be between 0 and 100 %.'));
   if (pvAcKwh.length !== loadKwh.length) issues.push(issue('SERIES_LENGTH_MISMATCH', 'error', 'PV and load series must have the same length.'));
+  if (o.exportLimitKw !== undefined && o.exportLimitKw !== null && !(o.exportLimitKw >= 0)) issues.push(issue('EXPORT_LIMIT_INVALID', 'error', 'Export limit must be 0 (zero-export) or more.'));
+  if ([...pvAcKwh, ...loadKwh].some((v) => !(v >= 0))) issues.push(issue('NEGATIVE_ENERGY', 'error', 'Energy values must be finite and 0 or more.'));
   if (issues.length) return fail();
 
   let soc0 = o.initialSocPct;
@@ -65,6 +75,8 @@ export function simulateBess(pvAcKwh: readonly number[], loadKwh: readonly numbe
   const imp: number[] = [];
   const exp: number[] = [];
   const direct: number[] = [];
+  const curt: number[] = [];
+  const exportCap = o.exportLimitKw === undefined || o.exportLimitKw === null ? Infinity : o.exportLimitKw * dt;
   for (let i = 0; i < loadKwh.length; i++) {
     const pv = pvAcKwh[i]!;
     const load = loadKwh[i]!;
@@ -80,18 +92,21 @@ export function simulateBess(pvAcKwh: readonly number[], loadKwh: readonly numbe
     soc -= x / etaD;
     ch.push(c);
     dis.push(x);
-    exp.push(surplus - c);
+    const left = surplus - c;
+    const e = Math.min(left, exportCap);
+    exp.push(e);
+    curt.push(left - e);
     imp.push(deficit - x);
     socArr.push(soc);
   }
   const totals = {
     pvAc: sum(pvAcKwh), load: sum(loadKwh), directSelf: sum(direct), charge: sum(ch), discharge: sum(dis),
-    gridImport: sum(imp), gridExport: sum(exp),
+    gridImport: sum(imp), gridExport: sum(exp), curtailed: sum(curt),
     losses: sum(ch) * (1 - etaC) + sum(dis) * (1 / etaD - 1),
     deltaStored: soc - startSoc,
   };
   const tol = 1e-6 * Math.max(1, totals.pvAc, totals.load);
-  const pvClosure = totals.pvAc - (totals.directSelf + totals.charge + totals.gridExport);
+  const pvClosure = totals.pvAc - (totals.directSelf + totals.charge + totals.gridExport + totals.curtailed);
   const loadClosure = totals.load - (totals.directSelf + totals.discharge + totals.gridImport);
   const storeClosure = totals.charge - totals.discharge - totals.losses - totals.deltaStored;
   if (Math.abs(pvClosure) > tol || Math.abs(loadClosure) > tol || Math.abs(storeClosure) > tol) {
@@ -100,7 +115,7 @@ export function simulateBess(pvAcKwh: readonly number[], loadKwh: readonly numbe
   const minObserved = Math.min(...socArr, startSoc);
   const maxObserved = Math.max(...socArr, startSoc);
   if (minObserved < Math.min(floor, startSoc) - tol || maxObserved > maxStore + tol) issues.push(issue('BESS_SOC_VIOLATION', 'error', 'Simulated SOC left its allowed bounds.'));
-  return { ok: !issues.some((i) => i.severity === 'error'), capacityKwh: cap, socKwh: socArr, chargeKwh: ch, dischargeKwh: dis, gridImport: imp, gridExport: exp, directSelf: direct, totals, issues };
+  return { ok: !issues.some((i) => i.severity === 'error'), capacityKwh: cap, socKwh: socArr, chargeKwh: ch, dischargeKwh: dis, gridImport: imp, gridExport: exp, directSelf: direct, curtailed: curt, totals, issues };
 }
 
 /** Number of battery units needed to carry a critical load for the backup duration from the reserve band. */

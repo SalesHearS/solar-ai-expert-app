@@ -155,6 +155,8 @@ export const en = {
   'survey.site.accuracy': 'GPS accuracy ±{m} m',
   'survey.site.building': 'Building type',
   'survey.site.phase': 'Grid connection phase',
+  'survey.site.exportLimit': 'Grid export limit (kW)',
+  'survey.site.exportLimitHint': '0 = zero-export inverter; leave empty if no cap.',
   'survey.site.photos': 'Roof, meter and switchboard photos',
   'survey.site.photoHint': 'Photos are kept on this device in DEMO mode. A photo without a scale reference is not a measurement.',
   'survey.roof.add': 'Add roof plane',

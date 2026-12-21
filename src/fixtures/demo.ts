@@ -72,7 +72,8 @@ export function demoYield(lat: number, lon: number, tiltDeg: number, azimuthDeg:
 /** Finance defaults are scenario assumptions shown on every quote; CFO must approve real values. */
 export const DEFAULT_FINANCE: FinanceAssumptions = {
   years: 20, discountRatePct: 10, priceEscalationPct: 3, pvDegradationPctPerYear: 0.5, opexPctOfCapexPerYear: 1, opexEscalationPct: 3,
-  inverterReplacementYear: 12, contingencyPct: 3, approvedDiscountVnd: 0, assumedDaytimeLoadShare: 0.5,
+  inverterReplacementYear: 12,
+  bessReplacementYear: 10, contingencyPct: 3, approvedDiscountVnd: 0, assumedDaytimeLoadShare: 0.5,
 };
 
 /** Screening temperatures (°C). Replace with site climate data approved by the engineer. */
