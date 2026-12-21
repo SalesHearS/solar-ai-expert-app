@@ -77,7 +77,7 @@ test('sales tour: inbox, pipeline and tasks as a sales rep', async ({ page }) =>
   await expect(page.getByText(/Hoàng Gia Bảo/)).toHaveCount(0);
   // documents: file a lead's notes to the simulated Drive
   await page.getByRole('link', { name: 'Leads', exact: true }).click();
-  await page.locator('main a[href*="/leads/"]').first().click();
+  await page.locator('main a[href*="/leads/"]:not([href$="/new"])').first().click();
   await expect(page.getByRole('heading', { name: 'Documents (Drive / OneDrive)' })).toBeVisible();
   await page.getByRole('button', { name: 'Sync documents' }).click();
   await expect(page.getByText(/Uploaded \d+, already synced/)).toBeVisible({ timeout: 30000 });
