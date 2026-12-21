@@ -99,3 +99,6 @@ pre.evidence { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75re
 .scroll-x th, .scroll-x td { white-space: nowrap; }
 table.sens.funnel td:first-child { white-space: nowrap; }
 .tile strong { overflow-wrap: normal; word-break: keep-all; }
+.table-wrap { overflow-x: auto; }
+.table-wrap table { min-width: 640px; }
+.table-wrap td { vertical-align: top; }
