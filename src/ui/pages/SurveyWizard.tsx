@@ -246,7 +246,7 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
                 <dl className="kv">
                   <dt>PV</dt><dd>{c.moduleCount} × {c.module.sku} = {c.dcKwp.toFixed(2)} kWp</dd>
                   <dt>Inverter</dt><dd>{c.inverterCount} × {c.inverter.sku}</dd>
-                  <dt>Strings</dt><dd>{c.strings.strings} × {c.strings.modulesPerString}</dd>
+                  <dt>Strings</dt><dd>{c.stringPlan.planes.map((sp) => `${sp.planeId}: ${sp.strings} × ${sp.modulesPerString} on ${sp.mppts} MPPT`).join('; ')}</dd>
                   {c.bess && <><dt>Battery</dt><dd>{c.bess.units} × {c.bess.spec.sku}</dd></>}
                   <dt>Yield</dt><dd>{Math.round(c.annualPvKwh).toLocaleString('en-US')} kWh/yr</dd>
                   <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? 'n/a' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{c.selfUseState}</span>}</dd>

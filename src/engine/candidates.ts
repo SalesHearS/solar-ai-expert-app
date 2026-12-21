@@ -13,7 +13,7 @@ import { issue, hasErrors, type EngineIssue, type VerificationState } from './is
 import type { BessSpec, InverterSpec, ModuleSpec } from './equipment';
 import { packModules } from './geometry';
 import { validateRoofPlane, type RoofPlaneInput } from './roof';
-import { findStringDesign, type SiteTemperatures, type StringDesign } from './electrical';
+import { designMultiPlane, stringLimits, stringableCounts, type MultiPlaneDesign, type SiteTemperatures, type StringDesign } from './electrical';
 import { monthlyProduction, type YieldSource } from './yieldModel';
 import { intervalBalance, monthlyScenario } from './energy';
 import { checkPricebook, priceOf, type Pricebook } from './pricebook';
@@ -83,6 +83,8 @@ export interface Candidate {
   inverter: InverterSpec;
   inverterCount: number;
   strings: StringDesign;
+  /** Per-plane string/MPPT wiring: planes of different orientation never share an MPPT. */
+  stringPlan: MultiPlaneDesign;
   bess: { spec: BessSpec; units: number } | null;
   perPlane: Array<{ planeId: string; modules: number; kwp: number }>;
   annualPvKwh: number;
@@ -127,15 +129,28 @@ function worstState(states: VerificationState[]): VerificationState {
   return 'VERIFIED';
 }
 
-/** Allocate n modules to planes, best specific yield first. */
-function allocate(n: number, planes: Array<{ id: string; max: number; specific: number }>): Array<{ planeId: string; modules: number }> {
+/**
+ * Allocate n modules to planes, best specific yield first, so that every plane's count can be wired as
+ * equal strings within the string-length limits. Returns null when n cannot be split that way.
+ */
+export function allocateStringable(n: number, planes: Array<{ id: string; max: number; specific: number }>, limits: { min: number; max: number }): Array<{ planeId: string; modules: number }> | null {
   const sorted = [...planes].sort((a, b) => b.specific - a.specific || a.id.localeCompare(b.id));
+  const options = sorted.map((p) => [0, ...stringableCounts(p.max, limits)]);
+  // reach[i] = sums achievable using planes i..end
+  const reach: Array<Set<number>> = Array.from({ length: sorted.length + 1 }, () => new Set<number>());
+  reach[sorted.length]!.add(0);
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    for (const r of reach[i + 1]!) for (const c of options[i]!) if (r + c <= n) reach[i]!.add(r + c);
+  }
+  if (!reach[0]!.has(n)) return null;
   let left = n;
-  return sorted.map((p) => {
-    const m = Math.min(left, p.max);
-    left -= m;
-    return { planeId: p.id, modules: m };
+  const out: Array<{ planeId: string; modules: number }> = [];
+  sorted.forEach((p, i) => {
+    const pick = [...options[i]!].sort((a, b) => b - a).find((c) => c <= left && reach[i + 1]!.has(left - c)) ?? 0;
+    out.push({ planeId: p.id, modules: pick });
+    left -= pick;
   });
+  return out;
 }
 
 export function generateOptions(input: EngineInput): EngineOutput {
@@ -183,21 +198,23 @@ export function generateOptions(input: EngineInput): EngineOutput {
     const maxN = sum(planeMax.map((p) => p.max));
     maxByModule.push({ sku: mod.sku, count: maxN });
     for (let n = 1; n <= maxN; n++) {
-      // cheapest technically valid inverter configuration for n modules
-      let best: { inv: InverterSpec; count: number; design: StringDesign; price: number } | null = null;
+      // cheapest technically valid inverter configuration for n modules, wired per roof plane
+      let best: { inv: InverterSpec; count: number; design: StringDesign; plan: MultiPlaneDesign; alloc: Array<{ planeId: string; modules: number }>; price: number } | null = null;
       for (const inv of input.inverters) {
+        const alloc = allocateStringable(n, planeMax, stringLimits(mod, inv, input.temps));
+        if (!alloc) { evaluated++; continue; }
         for (let count = 1; count <= 4; count++) {
           evaluated++;
-          const design = findStringDesign(mod, inv, n, count, input.temps);
-          if (!design) continue;
+          const plan = designMultiPlane(mod, inv, count, alloc, input.temps);
+          if (!plan) continue;
           const price = (priceOf(pb, inv.sku)?.unitSell ?? Infinity) * count;
-          if (!best || price < best.price) best = { inv, count, design, price };
+          const design: StringDesign = { modulesPerString: Math.max(...plan.planes.map((x) => x.modulesPerString)), strings: plan.planes.reduce((a, x) => a + x.strings, 0), inverterCount: count };
+          if (!best || price < best.price) best = { inv, count, design, plan, alloc, price };
           break; // more inverters of the same type only increase cost
         }
       }
       if (!best) continue;
-      const alloc = allocate(n, planeMax);
-      const perPlane = alloc.filter((a) => a.modules > 0).map((a) => ({ planeId: a.planeId, modules: a.modules, kwp: (a.modules * mod.stcWp) / 1000 }));
+      const perPlane = best.alloc.filter((a) => a.modules > 0).map((a) => ({ planeId: a.planeId, modules: a.modules, kwp: (a.modules * mod.stcWp) / 1000 }));
       const monthly = Array.from({ length: 12 }, () => 0);
       for (const pp of perPlane) {
         const plane = input.planes.find((p) => p.id === pp.planeId)!;
@@ -235,7 +252,7 @@ export function generateOptions(input: EngineInput): EngineOutput {
       if (hasErrors(capex.issues)) continue;
       const cf = cashflowInput(input, capex.totalVnd, year1Savings, priceOf(pb, best.inv.sku)!.unitSell * best.count);
       candidates.push({
-        module: mod, moduleCount: n, dcKwp, inverter: best.inv, inverterCount: best.count, strings: best.design, bess: null, perPlane,
+        module: mod, moduleCount: n, dcKwp, inverter: best.inv, inverterCount: best.count, strings: best.design, stringPlan: best.plan, bess: null, perPlane,
         annualPvKwh: sum(monthly), monthlyPvKwh: monthly, annualSelfKwh: annualSelf, annualExportKwh: annualExport, selfConsumptionRatio: scr, selfUseState,
         year1SavingsVnd: year1Savings, capex, finance: summarise(capex.totalVnd, cf, input.finance.discountRatePct), sensitivity: sensitivity(capex.totalVnd, cf, input.finance.discountRatePct),
       });

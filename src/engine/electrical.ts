@@ -94,3 +94,64 @@ export function findStringDesign(m: ModuleSpec, inv: InverterSpec, moduleCount: 
   }
   return null;
 }
+
+export interface PlaneStrings { planeId: string; modules: number; modulesPerString: number; strings: number; mppts: number }
+
+export interface MultiPlaneDesign {
+  inverterCount: number;
+  totalMppts: number;
+  planes: PlaneStrings[];
+  dcAcRatio: number;
+  issues: EngineIssue[];
+}
+
+/** Module counts on one plane that can be wired as equal strings within the string-length limits. */
+export function stringableCounts(maxModules: number, limits: { min: number; max: number }): number[] {
+  const out: number[] = [];
+  for (let c = 1; c <= maxModules; c++) {
+    for (let l = Math.min(limits.max, c); l >= Math.max(1, limits.min); l--) if (c % l === 0) { out.push(c); break; }
+  }
+  return out;
+}
+
+/**
+ * Wire each roof plane on its own MPPT input(s): planes with different tilt/azimuth must not share an MPPT
+ * (mismatch losses). Each plane uses equal-length strings within the voltage limits; MPPTs are distributed
+ * so that no MPPT exceeds its string-count and current limits. Returns null when no valid wiring exists.
+ */
+export function designMultiPlane(m: ModuleSpec, inv: InverterSpec, inverterCount: number, perPlane: Array<{ planeId: string; modules: number }>, t: SiteTemperatures): MultiPlaneDesign | null {
+  const { min, max } = stringLimits(m, inv, t);
+  if (max < Math.max(1, min)) return null;
+  const used = perPlane.filter((p) => p.modules > 0);
+  const totalMppts = inv.mpptCount * inverterCount;
+  if (used.length === 0 || used.length > totalMppts) return null;
+  const planes: PlaneStrings[] = [];
+  for (const p of used) {
+    let chosen: number | null = null;
+    for (let l = Math.min(max, p.modules); l >= Math.max(1, min); l--) if (p.modules % l === 0) { chosen = l; break; }
+    if (chosen === null) return null;
+    planes.push({ planeId: p.planeId, modules: p.modules, modulesPerString: chosen, strings: p.modules / chosen, mppts: 1 });
+  }
+  // distribute remaining MPPTs to the planes with the most strings per MPPT
+  let spare = totalMppts - planes.length;
+  const perMppt = (x: PlaneStrings) => Math.ceil(x.strings / x.mppts);
+  while (spare > 0) {
+    const worst = [...planes].filter((x) => x.mppts < x.strings).sort((a, b) => perMppt(b) - perMppt(a))[0];
+    if (!worst || perMppt(worst) <= 1) break;
+    worst.mppts++;
+    spare--;
+  }
+  const issues: EngineIssue[] = [];
+  for (const x of planes) {
+    const spm = perMppt(x);
+    if (spm > inv.maxStringsPerMppt || spm * m.impA > inv.maxInputCurrentPerMpptA) return null;
+    const c = checkStringDesign(m, inv, { modulesPerString: x.modulesPerString, strings: x.strings, inverterCount }, t);
+    // per-plane voltage checks (current checks above are per plane's own MPPTs)
+    if (c.issues.some((i) => i.severity === 'error' && ['COLD_VOC_EXCEEDS_MAX', 'HOT_VMP_BELOW_MPPT'].includes(i.code))) return null;
+    for (const i of c.issues) if (i.severity !== 'error' && !issues.some((j) => j.code === i.code)) issues.push(i);
+  }
+  const dcKw = (m.stcWp * planes.reduce((a, x) => a + x.modules, 0)) / 1000;
+  const ratio = dcKw / (inv.acKw * inverterCount);
+  if (ratio > inv.maxDcAcRatio) return null;
+  return { inverterCount, totalMppts, planes, dcAcRatio: ratio, issues };
+}

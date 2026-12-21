@@ -109,7 +109,7 @@ export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: 
     for (const e of o.explanation) w.text(`• ${e}`, { indent: 6 });
     const d = o.design;
     if (!d) { w.text('No design available for this option.'); continue; }
-    w.text(`${d.moduleCount} × ${d.module.label} (${d.module.stcWp} Wp) = ${d.dcKwp} kWp DC; ${d.inverter.count} × ${d.inverter.label} (${d.inverter.acKw} kW AC); ${d.strings.strings} string(s) of ${d.strings.modulesPerString}.${d.bess ? ` Battery: ${d.bess.units} × ${d.bess.label} (${d.bess.usableKwh} kWh).` : ''}`);
+    w.text(`${d.moduleCount} × ${d.module.label} (${d.module.stcWp} Wp) = ${d.dcKwp} kWp DC; ${d.inverter.count} × ${d.inverter.label} (${d.inverter.acKw} kW AC); strings per plane: ${(d.stringPlan ?? []).map((p) => `${p.planeId} ${p.strings} × ${p.modulesPerString} on ${p.mppts} MPPT`).join(', ') || `${d.strings.strings} × ${d.strings.modulesPerString}`} (each roof orientation on its own MPPT).${d.bess ? ` Battery: ${d.bess.units} × ${d.bess.label} (${d.bess.usableKwh} kWh).` : ''}`);
     w.text(`Estimated yield ${kwh(d.energy.annualPvKwh)}/yr; on-site use ${kwh(d.energy.annualSelfKwh)} (${pct(d.energy.selfConsumptionRatio)}, ${d.energy.selfUseState}); exported ${kwh(d.energy.annualExportKwh)} (no export revenue counted).`);
     w.gap(3);
     w.row(['SKU', 'Item', 'Qty', 'Unit price', 'Amount'], [90, 220, 50, 80, 85], true);

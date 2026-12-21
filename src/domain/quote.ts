@@ -27,6 +27,7 @@ export interface OptionSnapshot {
     dcKwp: number;
     inverter: { sku: string; label: string; acKw: number; count: number; datasheetVersion: string; demo: boolean };
     strings: { modulesPerString: number; strings: number };
+    stringPlan: Array<{ planeId: string; modules: number; modulesPerString: number; strings: number; mppts: number }>;
     bess: { sku: string; label: string; usableKwh: number; units: number } | null;
     perPlane: Array<{ planeId: string; modules: number; kwp: number }>;
     energy: { annualPvKwh: number; monthlyPvKwh: number[]; annualSelfKwh: number; annualExportKwh: number; selfConsumptionRatio: number | null; selfUseState: VerificationState };
@@ -84,6 +85,7 @@ export function snapshotOptions(out: EngineOutput): OptionSnapshot[] {
         moduleCount: c.moduleCount, dcKwp: round(c.dcKwp, 3),
         inverter: { sku: c.inverter.sku, label: `${c.inverter.brand} ${c.inverter.model}`, acKw: c.inverter.acKw, count: c.inverterCount, datasheetVersion: c.inverter.version, demo: c.inverter.demo },
         strings: { modulesPerString: c.strings.modulesPerString, strings: c.strings.strings },
+        stringPlan: c.stringPlan.planes.map((p) => ({ ...p })),
         bess: c.bess ? { sku: c.bess.spec.sku, label: `${c.bess.spec.brand} ${c.bess.spec.model}`, usableKwh: c.bess.spec.usableKwh, units: c.bess.units } : null,
         perPlane: c.perPlane.map((p) => ({ ...p, kwp: round(p.kwp, 3) })),
         energy: { annualPvKwh: Math.round(c.annualPvKwh), monthlyPvKwh: c.monthlyPvKwh.map((v) => Math.round(v)), annualSelfKwh: Math.round(c.annualSelfKwh), annualExportKwh: Math.round(c.annualExportKwh), selfConsumptionRatio: c.selfConsumptionRatio === null ? null : round(c.selfConsumptionRatio, 4), selfUseState: c.selfUseState },

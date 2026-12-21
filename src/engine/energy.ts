@@ -6,7 +6,11 @@
  */
 import { issue, type EngineIssue, type VerificationState } from './issues';
 
-export interface InverterLimits { acKw: number; efficiencyPct: number }
+/**
+ * exportLimitKw: grid export cap at the point of connection (0 = zero-export, null/undefined = no cap).
+ * Surplus above the cap is curtailed (the inverter throttles), never stored or sold.
+ */
+export interface InverterLimits { acKw: number; efficiencyPct: number; exportLimitKw?: number | null }
 
 export interface IntervalBalance {
   intervalMinutes: number;
@@ -14,7 +18,7 @@ export interface IntervalBalance {
   self: number[];
   gridImport: number[];
   gridExport: number[];
-  totals: { pvDc: number; clipped: number; conversionLoss: number; pvAc: number; load: number; self: number; gridImport: number; gridExport: number };
+  totals: { pvDc: number; clipped: number; conversionLoss: number; curtailed: number; pvAc: number; load: number; self: number; gridImport: number; gridExport: number };
   selfConsumptionRatio: number | null;
   selfSufficiencyRatio: number | null;
   state: VerificationState;
@@ -29,8 +33,9 @@ export function intervalBalance(pvDcKwh: readonly number[], loadKwh: readonly nu
   if (![5, 10, 15, 30, 60].includes(intervalMinutes)) issues.push(issue('INTERVAL_UNSUPPORTED', 'error', 'Interval must be 5, 10, 15, 30 or 60 minutes.'));
   if (pvDcKwh.some((v) => !(v >= 0)) || loadKwh.some((v) => !(v >= 0))) issues.push(issue('NEGATIVE_ENERGY', 'error', 'Energy values must be finite and 0 or more.'));
   if (!(inv.acKw > 0) || !(inv.efficiencyPct > 0 && inv.efficiencyPct <= 100)) issues.push(issue('INVERTER_LIMITS_INVALID', 'error', 'Inverter AC power and efficiency must be positive.'));
+  if (inv.exportLimitKw !== undefined && inv.exportLimitKw !== null && !(inv.exportLimitKw >= 0)) issues.push(issue('EXPORT_LIMIT_INVALID', 'error', 'Export limit must be 0 (zero-export) or more.'));
   if (issues.some((i) => i.severity === 'error')) {
-    return { intervalMinutes, pvAc: [], self: [], gridImport: [], gridExport: [], totals: { pvDc: 0, clipped: 0, conversionLoss: 0, pvAc: 0, load: 0, self: 0, gridImport: 0, gridExport: 0 }, selfConsumptionRatio: null, selfSufficiencyRatio: null, state: 'UNVERIFIED', issues };
+    return { intervalMinutes, pvAc: [], self: [], gridImport: [], gridExport: [], totals: { pvDc: 0, clipped: 0, conversionLoss: 0, curtailed: 0, pvAc: 0, load: 0, self: 0, gridImport: 0, gridExport: 0 }, selfConsumptionRatio: null, selfSufficiencyRatio: null, state: 'UNVERIFIED', issues };
   }
   const dtH = intervalMinutes / 60;
   const capKwh = inv.acKw * dtH;
@@ -41,6 +46,8 @@ export function intervalBalance(pvDcKwh: readonly number[], loadKwh: readonly nu
   const exp: number[] = [];
   let clipped = 0;
   let conv = 0;
+  let curtailed = 0;
+  const exportCap = inv.exportLimitKw === undefined || inv.exportLimitKw === null ? Infinity : inv.exportLimitKw * dtH;
   for (let i = 0; i < loadKwh.length; i++) {
     const dc = pvDcKwh[i]!;
     const acUnclipped = dc * eff;
@@ -48,14 +55,18 @@ export function intervalBalance(pvDcKwh: readonly number[], loadKwh: readonly nu
     conv += dc - acUnclipped;
     clipped += acUnclipped - ac;
     const load = loadKwh[i]!;
-    pvAc.push(ac);
-    self.push(Math.min(ac, load));
-    imp.push(Math.max(load - ac, 0));
-    exp.push(Math.max(ac - load, 0));
+    const surplus = Math.max(ac - load, 0);
+    const exported = Math.min(surplus, exportCap);
+    curtailed += surplus - exported;
+    const delivered = ac - (surplus - exported);
+    pvAc.push(delivered);
+    self.push(Math.min(delivered, load));
+    imp.push(Math.max(load - delivered, 0));
+    exp.push(exported);
   }
-  const totals = { pvDc: sum(pvDcKwh), clipped, conversionLoss: conv, pvAc: sum(pvAc), load: sum(loadKwh), self: sum(self), gridImport: sum(imp), gridExport: sum(exp) };
+  const totals = { pvDc: sum(pvDcKwh), clipped, conversionLoss: conv, curtailed, pvAc: sum(pvAc), load: sum(loadKwh), self: sum(self), gridImport: sum(imp), gridExport: sum(exp) };
   const tol = 1e-6 * Math.max(1, totals.pvDc, totals.load);
-  if (Math.abs(totals.pvAc - totals.self - totals.gridExport) > tol || Math.abs(totals.load - totals.self - totals.gridImport) > tol || Math.abs(totals.pvDc - totals.pvAc - clipped - conv) > tol) {
+  if (Math.abs(totals.pvAc - totals.self - totals.gridExport) > tol || Math.abs(totals.load - totals.self - totals.gridImport) > tol || Math.abs(totals.pvDc - totals.pvAc - clipped - conv - curtailed) > tol) {
     issues.push(issue('ENERGY_CONSERVATION_FAILED', 'error', 'Energy balance does not close; result rejected.'));
   }
   return {
