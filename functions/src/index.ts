@@ -12,8 +12,9 @@ import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import Anthropic from '@anthropic-ai/sdk';
 import { AdminStore } from './adminStore';
 import { extractBillWithClaude } from './claudeOcr';
-import { serverIssueQuote, serverOnActivity, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit } from '../../src/domain/server';
+import { serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit } from '../../src/domain/server';
 import { dispatchOutbox, type ChannelAdapter } from '../../src/domain/notify';
+import type { Dispute } from '../../src/domain/disputes';
 import { QuoteBlockedError } from '../../src/domain/quote';
 import { fetchPvgis, type PvgisParams, type PvgisCache } from '../../src/domain/pvgis';
 import { tasksToEscalate } from '../../src/domain/tasks';
@@ -180,3 +181,9 @@ export const dispatchOutboxNow = onCall(async (req) => {
   if (!['manager', 'admin'].includes(member.role)) throw new HttpsError('permission-denied', 'Managers only.');
   return dispatchOutbox(store, tenantId, CHANNEL_ADAPTERS, new Date().toISOString());
 });
+export const notifyOnDispute = onDocumentWritten('tenants/{t}/disputes/{id}', async (event) => {
+  const before = event.data?.before.exists ? (event.data.before.data() as Dispute) : null;
+  const after = event.data?.after.exists ? (event.data.after.data() as Dispute) : null;
+  if (after) await serverOnDispute(store, event.params.t as string, before, after, new Date().toISOString());
+});
+export const auditDisputes = auditTrigger('tenants/{t}/disputes/{id}', 'dispute');

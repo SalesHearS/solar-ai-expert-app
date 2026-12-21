@@ -38,6 +38,13 @@ service cloud.firestore {
         || (from == 'negotiating' && to in ['quoted', 'won', 'lost', 'disqualified'])
         || (from in ['won', 'lost', 'disqualified'] && to == 'qualified' && isManager(t));
     }
+    // A subject frozen by an open dispute changes only when a manager clears dispute_id (case closed).
+    function notFrozen(t) {
+      return resource.data.get('dispute_id', null) == null
+        ? (request.resource.data.get('dispute_id', null) == null
+            || exists(/databases/$(database)/documents/tenants/$(t)/disputes/$(request.resource.data.dispute_id)))
+        : (isManager(t) && request.resource.data.get('dispute_id', null) == null && onlyChanged(['dispute_id', 'updated_at', 'updated_by']));
+    }
     function stampedUpdate() {
       return request.resource.data.updated_by == uid()
         && request.resource.data.updated_at is string
@@ -84,6 +91,7 @@ service cloud.firestore {
           && (request.resource.data.status != 'lost' || (request.resource.data.lost_reason is string && request.resource.data.lost_reason.size() >= 3))
           // pipeline transitions follow the same graph as the app; closed leads can only be reopened by a manager
           && leadNextOk(resource.data.status, request.resource.data.status, t)
+          && notFrozen(t)
           // status history is append-only
           && request.resource.data.get('status_history', []).size() >= resource.data.get('status_history', []).size();
         allow delete: if false;
@@ -146,7 +154,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid))
           && get(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid)).data.active == true;
         allow update: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid())
-          && stampedUpdate() && unchanged(['creator_uid'])
+          && stampedUpdate() && unchanged(['creator_uid']) && notFrozen(t)
           // only the creator (or a manager) accepts/rejects, and never their own work
           && (!(request.resource.data.status in ['accepted', 'rejected']) || request.resource.data.status == resource.data.status
               || ((resource.data.creator_uid == uid() || isManager(t)) && resource.data.assignee_uid != uid() && resource.data.status == 'submitted'))
@@ -170,6 +178,37 @@ service cloud.firestore {
             && request.resource.data.mentions is list && request.resource.data.mentions.size() <= 20;
           allow update, delete: if false;
         }
+      }
+
+      // Dispute cases: parties raise; a manager assigns an independent reviewer; the reviewer decides; one appeal
+      // decided by a different reviewer. Frozen evidence, its hash, the parties and the subject never change.
+      match /disputes/{disputeId} {
+        function d() { return resource.data; }
+        function nd() { return request.resource.data; }
+        function party() { return uid() in d().parties; }
+        allow read: if isMember(t) && (isManager(t) || party() || d().reviewer_uid == uid() || d().appeal_reviewer_uid == uid());
+        allow create: if isMember(t) && stampedCreate(t) && nd().id == disputeId && nd().raised_by == uid() && uid() in nd().parties
+          && nd().status == 'open' && nd().reviewer_uid == null && nd().decision == null && nd().appeal == null
+          && nd().evidence_hash is string && nd().evidence_hash.size() == 64
+          && nd().reason is string && nd().reason.size() >= 10;
+        allow update: if isMember(t) && stampedUpdate()
+          && unchanged(['frozen_evidence', 'evidence_hash', 'parties', 'raised_by', 'subject', 'reason'])
+          && nd().history.size() > d().history.size()
+          && (
+            (isManager(t) && d().status == 'open' && nd().status == 'under_review' && !(nd().reviewer_uid in d().parties)
+              && onlyChanged(['status', 'reviewer_uid', 'history', 'updated_at', 'updated_by']))
+            || (isManager(t) && d().status == 'appealed' && nd().status == 'appeal_review' && !(nd().appeal_reviewer_uid in d().parties) && nd().appeal_reviewer_uid != d().reviewer_uid
+              && onlyChanged(['status', 'appeal_reviewer_uid', 'history', 'updated_at', 'updated_by']))
+            || (d().status == 'under_review' && d().reviewer_uid == uid() && nd().status == 'decided' && nd().decision.by == uid()
+              && onlyChanged(['status', 'decision', 'history', 'updated_at', 'updated_by']))
+            || (d().status == 'appeal_review' && d().appeal_reviewer_uid == uid() && nd().status == 'closed' && nd().appeal_decision.by == uid()
+              && onlyChanged(['status', 'appeal_decision', 'history', 'updated_at', 'updated_by']))
+            || (party() && d().status == 'decided' && nd().status == 'appealed' && nd().appeal.by == uid()
+              && onlyChanged(['status', 'appeal', 'history', 'updated_at', 'updated_by']))
+            || (isManager(t) && d().status == 'decided' && nd().status == 'closed'
+              && onlyChanged(['status', 'history', 'updated_at', 'updated_by']))
+          );
+        allow delete: if false;
       }
 
       // Channel outbox (Telegram/Zalo): server-written only; managers can read it.

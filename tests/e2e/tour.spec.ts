@@ -31,11 +31,12 @@ test('manager tour: every page after loading the sample pipeline', async ({ page
   await page.getByRole('button', { name: 'Load sample pipeline' }).click();
   await expect(page.getByText('1 won · 1 lost')).toBeVisible({ timeout: 30000 });
   await shot(page, '01-dashboard');
-  for (const [link, name, marker] of [['Inbox', '02-inbox', 'Tasks assigned to me'], ['Pipeline', '03-pipeline', 'Negotiating'], ['Leads', '04-leads', 'Trần Minh Khoa'], ['Follow-ups', '05-followups', null], ['Tasks', '06-tasks', 'Confirm roof structure photos'], ['Catalog & prices', '07-data', null], ['Approvals', '08-approvals', null], ['Audit log', '09-audit', 'Channel outbox']] as const) {
+  for (const [link, name, marker] of [['Inbox', '02-inbox', 'Tasks assigned to me'], ['Pipeline', '03-pipeline', 'Pipeline'], ['Leads', '04-leads', 'Trần Minh Khoa'], ['Follow-ups', '05-followups', null], ['Tasks', '06-tasks', 'Confirm roof structure photos'], ['Catalog & prices', '07-data', null], ['Approvals', '08-approvals', null], ['Audit log', '09-audit', 'Channel outbox']] as const) {
     const l = page.getByRole('link', { name: link, exact: true });
     if ((await l.count()) === 0) continue;
     await l.click();
-    if (marker) await expect(page.getByText(marker).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    if (marker) await expect(page.locator('main').getByText(marker, { exact: false }).filter({ visible: true }).first()).toBeVisible();
     await shot(page, name);
   }
   await page.getByRole('link', { name: 'Leads', exact: true }).click();

@@ -9,6 +9,7 @@ import { FollowupPanel } from '../FollowupPanel';
 import { QuoteVersions } from '../QuoteVersions';
 import { canTransition } from '../../domain/leads';
 import { LEAD_STATUSES, type LeadStatus, type Consent } from '../../domain/types';
+import { RaiseDispute } from './DisputesPage';
 
 export function LeadDetailPage() {
   const { id = '' } = useParams();
@@ -62,6 +63,7 @@ export function LeadDetailPage() {
         ) : <p className="muted">✓ {t('leads.consentGiven')} ({t(`leads.consent.${l.consent.method}`)}, {fmtDateTime(l.consent.recorded_at)})</p>}
       </div>
 
+      {l.dispute_id ? <p className="alert warn">{t('disputes.frozenNoticeLead')} <Link to="/disputes">{t('nav.disputes')}</Link></p> : <div className="card"><RaiseDispute subject={{ type: 'lead', id: l.id }} onDone={reloadAll} /></div>}
       <div className="card">
         <h2>{t('lead.changeStatus')}</h2>
         <div className="row">

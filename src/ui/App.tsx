@@ -15,6 +15,7 @@ import { TasksPage } from './pages/TasksPage';
 import { InboxPage } from './pages/InboxPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PipelinePage } from './pages/PipelinePage';
+import { DisputesPage } from './pages/DisputesPage';
 import { DataPage } from './pages/DataPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
@@ -87,6 +88,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <NavLink to="/leads">{t('nav.leads')}</NavLink>
             <NavLink to="/followups">{t('nav.followups')}</NavLink>
             <NavLink to="/tasks">{t('nav.tasks')}</NavLink>
+            <NavLink to="/disputes">{t('nav.disputes')}</NavLink>
             {['engineer', 'cfo', 'admin', 'manager'].includes(r) && <NavLink to="/data">{t('nav.data')}</NavLink>}
             {['engineer', 'cfo', 'manager', 'admin'].includes(r) && <NavLink to="/approvals">{t('nav.approvals')}</NavLink>}
             {['manager', 'admin'].includes(r) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
@@ -105,6 +107,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="/inbox" element={<InboxPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/pipeline" element={<PipelinePage />} />
+            <Route path="/disputes" element={<DisputesPage />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/data" element={<DataPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />

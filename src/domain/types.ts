@@ -48,6 +48,8 @@ export interface Lead extends RecordMeta {
   duplicate_warnings: Array<{ lead_id: string; score: number; reasons: string[] }>;
   /** Every status the lead has been in, appended on each transition (optional for older records). */
   status_history?: Array<{ status: LeadStatus; at: string; by: string }>;
+  /** Set while a dispute case is open: status and ownership are frozen. */
+  dispute_id?: string | null;
 }
 
 export type ActivityKind = 'created' | 'status_changed' | 'note' | 'call' | 'visit' | 'meeting' | 'message' | 'file' | 'survey_saved' | 'quote_issued' | 'followup_done' | 'task' | 'assignment';
@@ -78,7 +80,7 @@ export interface Followup extends RecordMeta {
   note: string;
 }
 
-export type NotificationKind = 'followup_due' | 'mention' | 'task_assigned' | 'task_status' | 'task_comment' | 'lead_assigned' | 'quote_issued';
+export type NotificationKind = 'followup_due' | 'mention' | 'task_assigned' | 'task_status' | 'task_comment' | 'lead_assigned' | 'quote_issued' | 'dispute';
 export interface NotificationRecord {
   id: string;
   tenant_id: string;
@@ -124,6 +126,8 @@ export interface Task extends RecordMeta {
   evidence: Array<{ attachment_id: string | null; note: string; added_by: string; added_at: string }>;
   acceptance_note: string | null;
   escalated: boolean;
+  /** Set while a dispute case is open: the task is frozen. */
+  dispute_id?: string | null;
 }
 
 export interface AuditEvent {

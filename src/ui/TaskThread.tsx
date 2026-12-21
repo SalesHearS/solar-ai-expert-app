@@ -5,6 +5,7 @@ import { useAsync } from './useAsync';
 import { ErrorBox, Select, TextInput } from './components';
 import { fmtDateTime } from './format';
 import type { Member, Task } from '../domain/types';
+import { RaiseDispute } from './pages/DisputesPage';
 
 /** Comments (with @mentions), hand-over to another member, and the task's history notes. */
 export function TaskThread({ task, members, onChange }: { task: Task; members: readonly Member[]; onChange: () => void }) {
@@ -33,7 +34,8 @@ export function TaskThread({ task, members, onChange }: { task: Task; members: r
         <TextInput label={t('tasks.comment')} hint={t('tasks.mentionHint')} value={body} onChange={setBody} />
         <button disabled={!body.trim()} onClick={() => void run(async () => { await service.addTaskComment(task.id, body); setBody(''); })}>{t('tasks.postComment')}</button>
       </div>
-      {canHandOver && (
+      {task.dispute_id ? <p className="alert warn">{t('disputes.frozenNotice')}</p> : <RaiseDispute subject={{ type: 'task', id: task.id }} onDone={onChange} />}
+      {canHandOver && !task.dispute_id && (
         <div className="row">
           <Select label={t('tasks.handOverTo')} value={to} onChange={setTo} options={[{ value: '', label: '—' }, ...members.filter((m) => m.active && m.uid !== task.assignee_uid).map((m) => ({ value: m.uid, label: `${m.display_name} (${t(`role.${m.role}`)})` }))]} />
           <TextInput label={t('tasks.handOverWhy')} value={why} onChange={setWhy} />

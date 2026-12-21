@@ -3,9 +3,10 @@
  * server-side in Firebase mode) and routes trusted operations (quote issue, reminders, audit) to the server.
  */
 import type { DocStore } from './store';
-import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
+import { prepareEngine, serverIssueQuote, serverOnActivity, serverOnDispute, serverOnLeadAssign, serverOnTaskComment, serverOnTaskWrite, serverRunReminders, writeAudit, tenantPath, type CatalogDoc, type PricebookDoc, type QuoteHeader, type TariffDoc, type ReminderRunResult } from '../domain/server';
 import { dispatchOutbox, parseMentions, SimulatedAdapter, type DispatchResult, type OutboxMessage } from '../domain/notify';
 import { bucketByDue, openTask } from '../domain/crm';
+import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
@@ -37,7 +38,8 @@ export type ServerEvent =
   | { type: 'activity'; activity: Activity }
   | { type: 'task_comment'; comment: TaskComment }
   | { type: 'task_write'; before: Task | null; after: Task }
-  | { type: 'lead_assign'; before: Lead; after: Lead };
+  | { type: 'lead_assign'; before: Lead; after: Lead }
+  | { type: 'dispute'; before: Dispute | null; after: Dispute };
 
 export class ValidationError extends Error {
   constructor(public readonly fieldErrors: Record<string, string>) { super(Object.values(fieldErrors).join('; ')); }
@@ -59,7 +61,8 @@ export function demoServerApi(store: DocStore, session: () => Session, clock: ()
       if (e.type === 'activity') await serverOnActivity(store, s.tenantId, e.activity, clock());
       else if (e.type === 'task_comment') await serverOnTaskComment(store, s.tenantId, e.comment, clock());
       else if (e.type === 'task_write') await serverOnTaskWrite(store, s.tenantId, e.before, e.after, s.uid, clock());
-      else await serverOnLeadAssign(store, s.tenantId, e.before, e.after, s.uid, clock());
+      else if (e.type === 'lead_assign') await serverOnLeadAssign(store, s.tenantId, e.before, e.after, s.uid, clock());
+      else await serverOnDispute(store, s.tenantId, e.before, e.after, clock());
     },
     dispatchOutbox: () => dispatchOutbox(store, session().tenantId, demoAdapters, clock()),
   };
@@ -156,6 +159,7 @@ export class SalesService {
   async changeStatus(id: string, to: LeadStatus, reason: string | null): Promise<void> {
     const lead = await this.getLead(id);
     if (!lead) throw new Error('Lead not found');
+    if (lead.dispute_id) throw new Error('This lead is frozen by an open dispute case.');
     const history = [...(lead.status_history ?? [{ status: lead.status, at: lead.created_at, by: lead.created_by }]), { status: to, at: this.clock(), by: this.session.uid }];
     const patch = { ...transition(lead, to, this.session.role, reason), status_history: history, ...this.stamp() };
     await this.store.update(`${this.tp}/leads/${id}`, patch);
@@ -170,6 +174,7 @@ export class SalesService {
   async reassign(id: string, ownerUid: string, assigneeUids: string[]): Promise<void> {
     if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can reassign leads.');
     const before = await this.getLead(id);
+    if (before?.dispute_id) throw new Error('This lead is frozen by an open dispute case.');
     await this.store.update(`${this.tp}/leads/${id}`, { owner_uid: ownerUid, assignee_uids: assigneeUids, ...this.stamp() });
     const header = await this.store.get<QuoteHeader>(`${this.tp}/quotes/${id}`);
     if (header && this.store.mode === 'demo') await this.store.update(`${this.tp}/quotes/${id}`, { owner_uid: ownerUid, assignee_uids: assigneeUids });
@@ -321,6 +326,7 @@ export class SalesService {
   async moveTask(id: string, to: TaskStatus, note: string | null): Promise<void> {
     const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
     if (!t) throw new Error('Task not found');
+    this.notFrozen(t);
     const patch = { ...taskTransition(t, to, this.session.uid, note), ...this.stamp() };
     await this.store.update(`${this.tp}/tasks/${id}`, patch);
     await this.server.audit({ action: `task.${to}`, entity: 'task', entity_id: id, before: { status: t.status }, after: patch, reason: note });
@@ -328,6 +334,7 @@ export class SalesService {
     await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } as Task });
   }
 
+  private notFrozen(t: Task) { if (t.dispute_id) throw new Error('This task is frozen by an open dispute case.'); }
   private canTouchTask(t: Task) { return ['manager', 'admin'].includes(this.session.role) || t.creator_uid === this.session.uid || t.assignee_uid === this.session.uid; }
   private async requireTask(id: string): Promise<Task> {
     const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`).catch(() => null);
@@ -357,6 +364,7 @@ export class SalesService {
   /** Hand a task to someone else (creator, current assignee or a manager). A note is required; work restarts as open. */
   async reassignTask(id: string, newAssignee: string, note: string): Promise<void> {
     const t = await this.requireTask(id);
+    this.notFrozen(t);
     if (!['open', 'in_progress', 'rejected'].includes(t.status)) throw new Error('Only open, in-progress or rejected tasks can be handed over.');
     if (newAssignee === t.assignee_uid) throw new Error('The task is already assigned to this person.');
     const members = await this.listMembers();
@@ -369,6 +377,82 @@ export class SalesService {
     const from = members.find((m) => m.uid === t.assignee_uid)?.display_name ?? t.assignee_uid;
     await this.writeComment({ ...t, ...patch }, 'handoff', `Handed over from ${from} to ${target.display_name}: ${note.trim()}`);
     await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } });
+  }
+
+  // ---------- disputes ----------
+  /** Raise a dispute on a task or lead you are a party to; its evidence is frozen and hashed. */
+  async raiseDispute(subject: { type: 'task' | 'lead'; id: string }, reason: string): Promise<Dispute> {
+    const now = this.clock();
+    let parties: string[];
+    let evidence: unknown;
+    let title: string;
+    if (subject.type === 'task') {
+      const t = await this.requireTask(subject.id);
+      if (t.dispute_id) throw new Error('A dispute is already open on this task.');
+      parties = [t.creator_uid, t.assignee_uid, this.session.uid];
+      const comments = await this.listTaskComments(t.id);
+      evidence = { task: { id: t.id, title: t.title, status: t.status, creator_uid: t.creator_uid, assignee_uid: t.assignee_uid, due_local_date: t.due_local_date, checklist: t.checklist, evidence: t.evidence, acceptance_note: t.acceptance_note }, comments: comments.map((c) => ({ id: c.id, author_uid: c.author_uid, kind: c.kind, body: c.body, created_at: c.created_at })) };
+      title = t.title;
+    } else {
+      const l = await this.requireLead(subject.id);
+      if (l.dispute_id) throw new Error('A dispute is already open on this lead.');
+      parties = [l.owner_uid, ...l.assignee_uids, this.session.uid];
+      const acts = await this.listActivities(l.id);
+      evidence = { lead: { id: l.id, status: l.status, owner_uid: l.owner_uid, assignee_uids: l.assignee_uids, status_history: l.status_history ?? [], lost_reason: l.lost_reason, disqualification_reason: l.disqualification_reason }, activities: acts.map((a) => ({ id: a.id, kind: a.kind, summary: a.summary, occurred_at: a.occurred_at, created_by: a.created_by })) };
+      title = l.customer_name;
+    }
+    const d = await openDispute({ id: uuid(), tenant_id: this.session.tenantId, subject: { ...subject, title }, parties, raised_by: this.session.uid, reason, evidence, now });
+    await this.store.create(`${this.tp}/disputes/${d.id}`, d);
+    const path = subject.type === 'task' ? `${this.tp}/tasks/${subject.id}` : `${this.tp}/leads/${subject.id}`;
+    await this.store.update(path, { dispute_id: d.id, ...this.stamp() });
+    await this.server.audit({ action: 'dispute.open', entity: 'dispute', entity_id: d.id, after: { subject: d.subject, evidence_hash: d.evidence_hash }, reason: d.reason });
+    await this.server.onEvent({ type: 'dispute', before: null, after: d });
+    return d;
+  }
+  async listDisputes(): Promise<Dispute[]> {
+    const all = await this.store.list<Dispute>(`${this.tp}/disputes`).catch(async () => {
+      const [a, b, c] = await Promise.all([
+        this.store.list<Dispute>(`${this.tp}/disputes`, [{ field: 'parties', op: 'array-contains', value: this.session.uid }]),
+        this.store.list<Dispute>(`${this.tp}/disputes`, [{ field: 'reviewer_uid', op: '==', value: this.session.uid }]),
+        this.store.list<Dispute>(`${this.tp}/disputes`, [{ field: 'appeal_reviewer_uid', op: '==', value: this.session.uid }]),
+      ]);
+      return [...new Map([...a, ...b, ...c].map((d) => [d.id, d])).values()];
+    });
+    const mine = ['manager', 'admin'].includes(this.session.role) ? all : all.filter((d) => d.parties.includes(this.session.uid) || d.reviewer_uid === this.session.uid || d.appeal_reviewer_uid === this.session.uid);
+    return mine.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+  private async getDispute(id: string): Promise<Dispute> {
+    const d = (await this.listDisputes()).find((x) => x.id === id);
+    if (!d) throw new Error('Dispute not found or not accessible.');
+    return d;
+  }
+  private async applyDispute(d: Dispute, patch: Partial<Dispute>, action: string): Promise<Dispute> {
+    await this.store.update(`${this.tp}/disputes/${d.id}`, patch);
+    const next = { ...d, ...patch } as Dispute;
+    if (!isActiveDispute(next)) {
+      const path = d.subject.type === 'task' ? `${this.tp}/tasks/${d.subject.id}` : `${this.tp}/leads/${d.subject.id}`;
+      await this.store.update(path, { dispute_id: null, ...this.stamp() });
+    }
+    await this.server.audit({ action: `dispute.${action}`, entity: 'dispute', entity_id: d.id, before: { status: d.status }, after: { status: next.status, reviewer_uid: next.reviewer_uid, appeal_reviewer_uid: next.appeal_reviewer_uid } });
+    await this.server.onEvent({ type: 'dispute', before: d, after: next });
+    return next;
+  }
+  async assignDisputeReviewer(id: string, reviewerUid: string): Promise<void> {
+    const d = await this.getDispute(id);
+    if (!(await this.listMembers()).some((m) => m.uid === reviewerUid && m.active)) throw new Error('The reviewer must be an active member.');
+    await this.applyDispute(d, assignReviewer(d, reviewerUid, this.session, this.clock()), 'assign');
+  }
+  async decideDispute(id: string, outcome: DisputeOutcome, note: string): Promise<void> {
+    const d = await this.getDispute(id);
+    await this.applyDispute(d, decide(d, outcome, note, this.session, this.clock()), 'decide');
+  }
+  async appealDispute(id: string, reason: string): Promise<void> {
+    const d = await this.getDispute(id);
+    await this.applyDispute(d, appealCase(d, reason, this.session, this.clock()), 'appeal');
+  }
+  async closeDispute(id: string): Promise<void> {
+    const d = await this.getDispute(id);
+    await this.applyDispute(d, closeCase(d, this.session, this.clock()), 'close');
   }
 
   // ---------- inbox & notifications ----------
@@ -412,6 +496,7 @@ export class SalesService {
     const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
     if (!t) throw new Error('Task not found');
     if (t.assignee_uid !== this.session.uid) throw new Error('Only the assignee adds evidence.');
+    this.notFrozen(t);
     if (note.trim().length < 3) throw new ValidationError({ evidence: 'tasks.errors.evidenceRequired' });
     const evidence = [...t.evidence, { attachment_id: null, note: note.trim(), added_by: this.session.uid, added_at: this.clock() }];
     await this.store.update(`${this.tp}/tasks/${id}`, { evidence, ...this.stamp() });
@@ -420,6 +505,7 @@ export class SalesService {
   async toggleChecklist(id: string, index: number): Promise<void> {
     const t = await this.store.get<Task>(`${this.tp}/tasks/${id}`);
     if (!t) throw new Error('Task not found');
+    this.notFrozen(t);
     const checklist = t.checklist.map((c, i) => (i === index ? { ...c, done: !c.done } : c));
     await this.store.update(`${this.tp}/tasks/${id}`, { checklist, ...this.stamp() });
   }

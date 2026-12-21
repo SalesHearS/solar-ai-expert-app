@@ -218,3 +218,46 @@ describe('collaboration: task hand-over, comments, outbox, status history', () =
     await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A/activities/A2`), act('salesB')));
   });
 });
+
+describe('dispute cases', () => {
+  const hash = 'a'.repeat(64);
+  const dispute = (extra: Record<string, unknown> = {}) => ({ id: 'D1', tenant_id: T1, subject: { type: 'task', id: 'TK3', title: 'x' }, parties: ['mgr', 'salesA'], raised_by: 'salesA', reason: 'Evidence was ignored by reviewer', status: 'open', frozen_evidence: { a: 1 }, evidence_hash: hash, reviewer_uid: null, decision: null, appeal: null, appeal_reviewer_uid: null, appeal_decision: null, history: [{ at: now, by: 'salesA', action: 'opened', note: null }], created_at: now, created_by: 'salesA', updated_at: now, updated_by: 'salesA', schema_version: 1, ...extra });
+  const h = (n: number) => Array.from({ length: n }, () => ({ at: now, by: 'x', action: 'a', note: null }));
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `tenants/${T1}/tasks/TK3`), { tenant_id: T1, creator_uid: 'mgr', assignee_uid: 'salesA', status: 'in_progress', evidence: [], created_at: now, created_by: 'mgr', updated_at: now, updated_by: 'mgr', schema_version: 1 });
+    });
+  });
+  it('ALLOW a party to raise and freeze; DENY outsiders, forged raisers and pre-decided cases', async () => {
+    await assertFails(setDoc(doc(as('salesB'), `tenants/${T1}/disputes/D1`), dispute({ raised_by: 'salesB', created_by: 'salesB', updated_by: 'salesB' })));
+    await assertFails(setDoc(doc(as('salesA'), `tenants/${T1}/disputes/D1`), dispute({ status: 'decided' })));
+    await assertSucceeds(setDoc(doc(as('salesA'), `tenants/${T1}/disputes/D1`), dispute()));
+    // freezing the task needs an existing case
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK3`), { dispute_id: 'NOPE', updated_by: 'salesA', updated_at: now }));
+    await assertSucceeds(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK3`), { dispute_id: 'D1', updated_by: 'salesA', updated_at: now }));
+    // while frozen, nobody changes the task, and only a manager clears the freeze
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK3`), { status: 'submitted', evidence: [{ note: 'late' }], updated_by: 'salesA', updated_at: now }));
+    await assertFails(updateDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK3`), { status: 'cancelled', updated_by: 'mgr', updated_at: now }));
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK3`), { dispute_id: null, updated_by: 'salesA', updated_at: now }));
+    await assertSucceeds(updateDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK3`), { dispute_id: null, updated_by: 'mgr', updated_at: now }));
+  });
+  it('reviewer must be independent; evidence and hash never change; only the reviewer decides', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `tenants/${T1}/disputes/D1`), dispute()); });
+    const ref = (who: string) => doc(as(who), `tenants/${T1}/disputes/D1`);
+    await assertFails(updateDoc(ref('mgr'), { status: 'under_review', reviewer_uid: 'salesA', history: h(2), updated_by: 'mgr', updated_at: now }));
+    await assertFails(updateDoc(ref('salesA'), { status: 'under_review', reviewer_uid: 'eng', history: h(2), updated_by: 'salesA', updated_at: now }));
+    await assertFails(updateDoc(ref('mgr'), { status: 'under_review', reviewer_uid: 'eng', evidence_hash: 'b'.repeat(64), history: h(2), updated_by: 'mgr', updated_at: now }));
+    await assertSucceeds(updateDoc(ref('mgr'), { status: 'under_review', reviewer_uid: 'eng', history: h(2), updated_by: 'mgr', updated_at: now }));
+    await assertFails(updateDoc(ref('mgr'), { status: 'decided', decision: { outcome: 'upheld', note: 'n', by: 'mgr', at: now }, history: h(3), updated_by: 'mgr', updated_at: now }));
+    await assertSucceeds(updateDoc(ref('eng'), { status: 'decided', decision: { outcome: 'rejected', note: 'Evidence was complete', by: 'eng', at: now }, history: h(3), updated_by: 'eng', updated_at: now }));
+    await assertSucceeds(getDoc(ref('eng')));
+    await assertFails(getDoc(ref('salesB')));
+    // one appeal by a party, decided by a different independent reviewer
+    await assertFails(updateDoc(ref('salesB'), { status: 'appealed', appeal: { by: 'salesB', reason: 'r', at: now }, history: h(4), updated_by: 'salesB', updated_at: now }));
+    await assertSucceeds(updateDoc(ref('salesA'), { status: 'appealed', appeal: { by: 'salesA', reason: 'New facts appeared', at: now }, history: h(4), updated_by: 'salesA', updated_at: now }));
+    await assertFails(updateDoc(ref('mgr'), { status: 'appeal_review', appeal_reviewer_uid: 'eng', history: h(5), updated_by: 'mgr', updated_at: now }));
+    await assertSucceeds(updateDoc(ref('mgr'), { status: 'appeal_review', appeal_reviewer_uid: 'cfo', history: h(5), updated_by: 'mgr', updated_at: now }));
+    await assertSucceeds(updateDoc(ref('cfo'), { status: 'closed', appeal_decision: { outcome: 'upheld', note: 'Appeal accepted', by: 'cfo', at: now }, history: h(6), updated_by: 'cfo', updated_at: now }));
+    await assertFails(deleteDoc(ref('mgr')));
+  });
+});

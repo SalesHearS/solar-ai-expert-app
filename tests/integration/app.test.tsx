@@ -193,4 +193,29 @@ describe('DEMO app flows (jsdom)', () => {
     expect(await screen.findByText(/You were mentioned on task “Check inverter room”/)).toBeInTheDocument();
     expect(screen.getByText(/Task handed over: “Check inverter room”/)).toBeInTheDocument();
   }, 30000);
+
+  it('dispute: a party raises it on a lead, manager assigns an independent reviewer, reviewer decides, evidence verifies', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Sales An/);
+    await createLead(user, 'Vu Thi Lan', '0976543210');
+    await screen.findByRole('heading', { name: /Vu Thi Lan/ });
+    await user.click(screen.getByText('Raise a dispute'));
+    await user.type(screen.getByLabelText(/^What is disputed/), 'Lead source was credited to the wrong rep');
+    await user.click(screen.getByRole('button', { name: 'Raise dispute' }));
+    expect(await screen.findByText(/This lead is frozen by an open dispute case/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signInAs(user, /Demo Manager/);
+    await user.click((await screen.findAllByRole('link', { name: 'Disputes' }))[0]!);
+    await user.selectOptions(await screen.findByLabelText('Assign an independent reviewer'), 'demo-engineer');
+    await user.click(screen.getByRole('button', { name: 'Assign' }));
+    expect(await screen.findByText('Under review')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Verify frozen evidence' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Evidence unchanged');
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signInAs(user, /Demo Engineer/);
+    await user.click((await screen.findAllByRole('link', { name: 'Disputes' }))[0]!);
+    await user.type(await screen.findByLabelText(/^Reasoning/), 'Activity log shows the first contact by this rep');
+    await user.click(screen.getByRole('button', { name: 'Record decision' }));
+    expect(await screen.findByText('Decided')).toBeInTheDocument();
+  }, 30000);
 });

@@ -16,6 +16,7 @@ import { issueQuote, QuoteBlockedError, type QuoteVersion, type SourceManifestEn
 import { buildEngineInput, type Survey } from './survey';
 import { runScheduler, idempotencyKey } from './followup';
 import type { Activity, Followup, Lead, LeadStatus, Member, Task, TaskComment } from './types';
+import type { Dispute } from './disputes';
 import { DEFAULT_ROUTES, notify, type NotificationRoutes, type NotifyResult } from './notify';
 
 export interface Actor { uid: string; displayName: string; role: string }
@@ -208,4 +209,22 @@ export async function serverOnLeadAssign(store: DocStore, tenantId: string, befo
   const gained = [after.owner_uid, ...after.assignee_uids].filter((u) => !prev.has(u));
   if (!gained.length) return null;
   return notify(store, tenantId, { kind: 'lead_assigned', eventKey: `${after.id}:${after.updated_at}`, recipients: gained, actor_uid: actorUid, title: `Lead assigned: ${after.customer_name}`, body: `Status ${after.status}.`, lead_id: after.id }, now, await loadRoutes(store, tenantId));
+}
+
+/** Trigger logic for dispute cases: managers on open/appeal, the reviewer on assignment, parties on decisions. */
+export async function serverOnDispute(store: DocStore, tenantId: string, before: Dispute | null, after: Dispute, now: string): Promise<NotifyResult | null> {
+  if (before && before.status === after.status && before.reviewer_uid === after.reviewer_uid && before.appeal_reviewer_uid === after.appeal_reviewer_uid) return null;
+  const routes = await loadRoutes(store, tenantId);
+  const managers = (await store.list<Member>(`${tenantPath(tenantId)}/members`)).filter((m) => m.active && ['manager', 'admin'].includes(m.role)).map((m) => m.uid);
+  const base = { kind: 'dispute' as const, actor_uid: after.updated_by, lead_id: after.subject.type === 'lead' ? after.subject.id : null, task_id: after.subject.type === 'task' ? after.subject.id : null };
+  const s = after.status;
+  if (s === 'open') return notify(store, tenantId, { ...base, eventKey: `${after.id}:opened`, recipients: managers, title: `Dispute raised: ${after.subject.title}`, body: after.reason }, now, routes);
+  if (s === 'appealed') return notify(store, tenantId, { ...base, eventKey: `${after.id}:appealed`, recipients: managers, title: `Appeal filed: ${after.subject.title}`, body: after.appeal?.reason ?? '' }, now, routes);
+  if (s === 'under_review' || s === 'appeal_review') {
+    const r = s === 'under_review' ? after.reviewer_uid : after.appeal_reviewer_uid;
+    return r ? notify(store, tenantId, { ...base, eventKey: `${after.id}:${s}:${r}`, recipients: [r], title: `You are the reviewer for: ${after.subject.title}`, body: after.reason }, now, routes) : null;
+  }
+  const dec = s === 'closed' ? after.appeal_decision ?? after.decision : after.decision;
+  if (!dec) return null;
+  return notify(store, tenantId, { ...base, eventKey: `${after.id}:${s}:decision`, recipients: after.parties, title: s === 'decided' ? `Dispute decided: ${after.subject.title}` : `Dispute closed: ${after.subject.title}`, body: `${dec.outcome.replace('_', ' ')}: ${dec.note}` }, now, routes);
 }
