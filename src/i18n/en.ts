@@ -194,6 +194,8 @@ export const en = {
   'survey.bills.confirm': 'Confirm OCR value',
   'survey.bills.unconfirmed': 'Needs human confirmation',
   'survey.bills.csv': 'Import bills CSV',
+  'survey.bills.ocr': 'Read a bill photo or PDF (AI assist)',
+  'survey.bills.ocrHint': 'Extracted values are suggestions. They are not used until you check them against the bill and confirm.',
   'survey.bills.interval': 'Import interval load CSV (hourly or 15-minute)',
   'survey.bills.intervalLoaded': 'Interval data: {n} hourly values from {start}',
   'survey.bills.tariff': 'Tariff',

@@ -13,7 +13,9 @@ import { emptySurvey, parseMapsUrl, validateSite, validateBill, type BillEntry, 
 import { BILL_FIELDS, INTERVAL_FIELDS, importBills, importInterval, parseCsv, suggestMapping, toHourly } from '../../domain/csv';
 import { uuid, sha256Bytes } from '../../domain/canonical';
 import { demoYield } from '../../fixtures/demo';
-import { fetchYieldWithFallback } from '../../domain/pvgis';
+import { fetchYieldWithFallback } from '../../data/pvgisClient';
+import { extractBillOnServer } from '../../data/ocrClient';
+import { extractionToBill } from '../../domain/ocr';
 import type { EngineContext } from '../../domain/server';
 import type { ModuleSpec, RoofPlaneInput } from '../../engine';
 
@@ -120,7 +122,7 @@ export function SurveyWizard() {
         </section>
       )}
 
-      {step === 4 && <BillsStep s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
+      {step === 4 && <BillsStep ocr={mode === 'firebase'} leadId={id} s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
 
       {step === 5 && (
         <section className="card">
@@ -168,7 +170,7 @@ export function SurveyWizard() {
   );
 }
 
-function BillsStep({ s, update, tariffs, confirmer }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string }) {
+function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string; ocr: boolean; leadId: string }) {
   const [csvErr, setCsvErr] = useState<string | null>(null);
   const setBill = (i: number, patch: Partial<BillEntry>) => update({ bills: s.bills.map((b, k) => (k === i ? { ...b, ...patch } : b)) });
   return (
@@ -194,6 +196,15 @@ function BillsStep({ s, update, tariffs, confirmer }: { s: Survey; update: (p: P
       <div className="actions">
         <button className="primary" onClick={() => update({ bills: [...s.bills, { id: uuid(), periodStart: '', periodEnd: '', kwh: NaN, totalVnd: NaN, tariffId: s.tariffId, source: 'manual', ocrConfidence: null, confirmedBy: confirmer, confirmedAt: new Date().toISOString() }] })}>{t('survey.bills.add')}</button>
       </div>
+      {ocr && (
+        <label className="field">{t('survey.bills.ocr')}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          const r = await extractBillOnServer(f, leadId);
+          if (!r.ok) { setCsvErr(r.error); return; }
+          setCsvErr(null);
+          update({ bills: [...s.bills, extractionToBill(uuid(), r.value, s.tariffId)] });
+        }} /><span className="hint">{t('survey.bills.ocrHint')}</span></label>
+      )}
       <label className="field">{t('survey.bills.csv')}<input type="file" accept=".csv,text/csv" onChange={async (e) => {
         const f = e.target.files?.[0]; if (!f) return;
         const rows = parseCsv(await f.text());

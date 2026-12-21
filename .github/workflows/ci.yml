@@ -23,6 +23,7 @@ jobs:
           distribution: temurin
           java-version: 25
       - run: npm ci
+      - run: npm --prefix functions ci
       - name: Lint
         run: npm run lint
       - name: Typecheck
@@ -34,7 +35,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Cloud Functions build
-        run: npm --prefix functions ci && npm --prefix functions run build
+        run: npm --prefix functions run build
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
       - name: E2E (360x800 and 1440x900)

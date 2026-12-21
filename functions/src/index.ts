@@ -1,0 +1,146 @@
+/**
+ * Cloud Functions (2nd gen, asia-southeast1). Requires the Blaze plan. All trusted writes happen here:
+ * issued quote versions, notifications, audit events and model-run records.
+ */
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { defineSecret } from 'firebase-functions/params';
+import { setGlobalOptions, logger } from 'firebase-functions/v2';
+import Anthropic from '@anthropic-ai/sdk';
+import { AdminStore } from './adminStore';
+import { extractBillWithClaude } from './claudeOcr';
+import { serverIssueQuote, serverRunReminders, writeAudit } from '../../src/domain/server';
+import { QuoteBlockedError } from '../../src/domain/quote';
+import { fetchPvgis, type PvgisParams, type PvgisCache } from '../../src/domain/pvgis';
+import { tasksToEscalate } from '../../src/domain/tasks';
+import { uuid } from '../../src/domain/canonical';
+import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../../src/fixtures/demo';
+import type { FinanceAssumptions } from '../../src/engine/candidates';
+import type { Lead, Member, Task } from '../../src/domain/types';
+import type { YieldSource } from '../../src/engine/yieldModel';
+
+initializeApp();
+const db = getFirestore();
+const store = new AdminStore(db);
+setGlobalOptions({ region: 'asia-southeast1', maxInstances: 10 });
+const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+/** DEMO fixtures may only be issued where this env var is exactly "true" (staging); never in production. */
+const allowDemo = () => process.env.ALLOW_DEMO_QUOTES === 'true';
+
+async function memberOf(req: CallableRequest): Promise<{ uid: string; tenantId: string; member: Member }> {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const ptr = await db.doc(`userTenants/${req.auth.uid}`).get();
+  const tenantId = ptr.get('tenant_id') as string | undefined;
+  if (!tenantId) throw new HttpsError('permission-denied', 'Not a member of any tenant.');
+  const m = await db.doc(`tenants/${tenantId}/members/${req.auth.uid}`).get();
+  if (!m.exists || m.get('active') !== true) throw new HttpsError('permission-denied', 'Membership inactive.');
+  return { uid: req.auth.uid, tenantId, member: m.data() as Member };
+}
+
+/** Simple fixed-window rate limit per user and action (transactional counter). */
+async function rateLimit(tenantId: string, uid: string, action: string, max: number, windowMs: number): Promise<void> {
+  const ref = db.doc(`tenants/${tenantId}/rate_limits/${uid}_${action}`);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const now = Date.now();
+    const start = (s.get('window_start') as number | undefined) ?? 0;
+    const count = now - start > windowMs ? 0 : ((s.get('count') as number | undefined) ?? 0);
+    if (count >= max) throw new HttpsError('resource-exhausted', 'Too many requests; try again later.');
+    tx.set(ref, { window_start: now - start > windowMs ? now : start, count: count + 1 });
+  });
+}
+
+export const issueQuote = onCall({ enforceAppCheck: false }, async (req) => {
+  const { uid, tenantId, member } = await memberOf(req);
+  if (!['sales', 'manager', 'admin'].includes(member.role)) throw new HttpsError('permission-denied', 'Your role cannot issue quotes.');
+  const { leadId, validityDays } = (req.data ?? {}) as { leadId?: string; validityDays?: number };
+  if (typeof leadId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(leadId)) throw new HttpsError('invalid-argument', 'leadId required.');
+  const lead = await store.get<Lead>(`tenants/${tenantId}/leads/${leadId}`);
+  if (!lead) throw new HttpsError('not-found', 'Lead not found.');
+  if (member.role === 'sales' && lead.owner_uid !== uid && !lead.assignee_uids.includes(uid)) throw new HttpsError('permission-denied', 'Not your lead.');
+  await rateLimit(tenantId, uid, 'issueQuote', 30, 3_600_000);
+  // Finance assumptions and discounts come from CFO-managed tenant settings, never from the client.
+  const settings = (await store.get<{ finance?: Partial<FinanceAssumptions> }>(`tenants/${tenantId}/settings/finance`))?.finance ?? {};
+  try {
+    return await serverIssueQuote(store, { tenantId, leadId, actor: { uid, displayName: member.display_name, role: member.role }, now: new Date().toISOString(), validityDays: Math.min(90, Math.max(1, Number(validityDays) || 30)), finance: { ...DEFAULT_FINANCE, ...settings }, temps: DEFAULT_TEMPS, allowDemo: allowDemo() });
+  } catch (e) {
+    if (e instanceof QuoteBlockedError) throw new HttpsError('failed-precondition', e.message, { reasons: e.reasons });
+    logger.error('issueQuote failed', { tenantId, leadId, err: e instanceof Error ? e.message : String(e) });
+    throw new HttpsError('internal', 'Quote issuance failed.');
+  }
+});
+
+/** Idempotent reminders: every 15 minutes, all tenants. Notification id = idempotency key (create() fails on repeat). */
+export const runReminders = onSchedule({ schedule: 'every 15 minutes', timeZone: 'Asia/Ho_Chi_Minh' }, async () => {
+  const tenants = await db.collection('tenants').listDocuments();
+  for (const t of tenants) {
+    const r = await serverRunReminders(store, t.id, new Date().toISOString());
+    if (r.notified || r.suppressed) logger.info('reminders', { tenant: t.id, ...r });
+  }
+});
+
+export const runRemindersNow = onCall(async (req) => {
+  const { uid, tenantId, member } = await memberOf(req);
+  if (!['manager', 'admin'].includes(member.role)) throw new HttpsError('permission-denied', 'Managers only.');
+  await rateLimit(tenantId, uid, 'runRemindersNow', 10, 3_600_000);
+  return serverRunReminders(store, tenantId, new Date().toISOString());
+});
+
+export const escalateTasks = onSchedule({ schedule: 'every day 08:00', timeZone: 'Asia/Ho_Chi_Minh' }, async () => {
+  for (const t of await db.collection('tenants').listDocuments()) {
+    const tasks = await store.list<Task>(`tenants/${t.id}/tasks`);
+    for (const id of tasksToEscalate(tasks, new Date().toISOString())) {
+      await store.update(`tenants/${t.id}/tasks/${id}`, { escalated: true, updated_at: new Date().toISOString(), updated_by: 'system:escalation' });
+    }
+  }
+});
+
+/** PVGIS yield via server (CORS, caching, retries). Inputs are not personal data; cache is global. */
+export const pvgisYield = onCall({ timeoutSeconds: 60 }, async (req) => {
+  const { uid, tenantId } = await memberOf(req);
+  await rateLimit(tenantId, uid, 'pvgis', 60, 3_600_000);
+  const p = req.data as PvgisParams;
+  const cache: PvgisCache = {
+    get: async (k) => { const s = await db.doc(`pvgis_cache/${encodeURIComponent(k)}`).get(); return s.exists ? (s.data() as YieldSource) : null; },
+    set: async (k, v) => { await db.doc(`pvgis_cache/${encodeURIComponent(k)}`).set(v); },
+  };
+  return fetchPvgis({ lat: Number(p.lat), lon: Number(p.lon), tiltDeg: Number(p.tiltDeg), azimuthDeg: Number(p.azimuthDeg), lossesPct: Number(p.lossesPct) }, { fetch: (u, init) => fetch(u, init), now: () => new Date().toISOString(), cache, timeoutMs: 10_000, retries: 2 });
+});
+
+/** Claude bill extraction. Returns an unconfirmed suggestion; records a model_runs entry without document content. */
+export const extractBill = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 120, memory: '512MiB' }, async (req) => {
+  const { uid, tenantId } = await memberOf(req);
+  const { base64, mediaType, leadId } = (req.data ?? {}) as { base64?: string; mediaType?: string; leadId?: string };
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+  if (typeof base64 !== 'string' || !allowed.includes(mediaType as (typeof allowed)[number])) throw new HttpsError('invalid-argument', 'JPEG, PNG, WebP or PDF required.');
+  if (base64.length > 7_000_000) throw new HttpsError('invalid-argument', 'File too large (max ~5 MB).');
+  await rateLimit(tenantId, uid, 'extractBill', 20, 3_600_000);
+  const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY.value() });
+  const r = await extractBillWithClaude(client, { base64, mediaType: mediaType as (typeof allowed)[number] });
+  await db.collection(`tenants/${tenantId}/model_runs`).add({ kind: 'bill_extraction', lead_id: leadId ?? null, actor_uid: uid, at: FieldValue.serverTimestamp(), ok: r.ok, model: r.ok ? r.model : null, usage: r.ok ? r.usage : null, error: r.ok ? null : r.error });
+  return r;
+});
+
+/** Append-only audit trail for client-written collections, with server timestamps and redaction. */
+function auditTrigger(path: string, entity: string) {
+  return onDocumentWritten(path, async (event) => {
+    const before = event.data?.before.exists ? event.data.before.data() : null;
+    const after = event.data?.after.exists ? event.data.after.data() : null;
+    const tenantId = event.params.t as string;
+    const actor = (after?.updated_by ?? before?.updated_by ?? 'unknown') as string;
+    const action = `${entity}.${!before ? 'create' : !after ? 'delete' : 'update'}`;
+    await writeAudit(store, { id: uuid(), tenant_id: tenantId, at: new Date().toISOString(), actor_uid: actor, action, entity, entity_id: event.document, before, after, request_id: event.id, reason: (after?.disqualification_reason ?? after?.lost_reason ?? null) as string | null });
+  });
+}
+export const auditLeads = auditTrigger('tenants/{t}/leads/{id}', 'lead');
+export const auditFollowups = auditTrigger('tenants/{t}/leads/{l}/followups/{id}', 'followup');
+export const auditSurveys = auditTrigger('tenants/{t}/leads/{l}/surveys/{id}', 'survey');
+export const auditTasks = auditTrigger('tenants/{t}/tasks/{id}', 'task');
+export const auditPricebooks = auditTrigger('tenants/{t}/pricebooks/{id}', 'pricebook');
+export const auditCatalog = auditTrigger('tenants/{t}/catalog/{id}', 'catalog');
+export const auditTariffs = auditTrigger('tenants/{t}/tariffs/{id}', 'tariff');
+export const auditMembers = auditTrigger('tenants/{t}/members/{id}', 'member');
+export const auditApprovals = auditTrigger('tenants/{t}/approvals/{id}', 'approval');
