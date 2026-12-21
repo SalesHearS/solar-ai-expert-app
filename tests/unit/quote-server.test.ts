@@ -6,6 +6,7 @@ import { verifyQuote, QuoteBlockedError, type QuoteVersion } from '../../src/dom
 import { serverIssueQuote, serverRunReminders } from '../../src/domain/server';
 import { renderQuotePdf } from '../../src/domain/pdf';
 import { DEFAULT_FINANCE, DEFAULT_TEMPS, DEMO_PRICEBOOK } from '../../src/fixtures/demo';
+import { ENGINE_VERSION } from '../../src/engine/version';
 import type { PricebookDoc } from '../../src/domain/server';
 
 const tp = `tenants/${DEMO_TENANT}`;
@@ -25,7 +26,7 @@ describe('quote issuance (server logic)', () => {
     const s = q.snapshot;
     expect(s.version).toBe(1);
     expect(s.report_id).toMatch(/^SAE-20261221-[0-9A-F]{8}-V1$/);
-    expect(s).toMatchObject({ issued_by_uid: 'demo-sales-1', engine_version: '1.0.0', pricebook: { id: 'DEMO-PB', demo: true }, demo: true, valid_until_local_date: '2027-01-20' });
+    expect(s).toMatchObject({ issued_by_uid: 'demo-sales-1', engine_version: ENGINE_VERSION, pricebook: { id: 'DEMO-PB', demo: true }, demo: true, valid_until_local_date: '2027-01-20' });
     expect(s.site.lat).toBe(10.78);
     expect(s.assumptions.length).toBeGreaterThan(3);
     expect(s.source_manifest.map((m) => m.item)).toEqual(expect.arrayContaining(['Pricebook', 'Tariff', 'Equipment datasheets']));
