@@ -40,7 +40,7 @@ jobs:
         run: npm run build
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
-      - name: E2E (360x800 and 1440x900)
+      - name: E2E + visual tour (320x640, 360x800, 1440x900)
         run: npm run test:e2e
       - name: Secret scan
         run: npm run scan:secrets
@@ -53,4 +53,5 @@ jobs:
           path: |
             coverage/
             playwright-report/
+            screenshots/
           retention-days: 14

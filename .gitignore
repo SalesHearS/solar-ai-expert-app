@@ -18,3 +18,4 @@ ui-debug.log*
 service-account*.json
 *.pem
 .drill/
+screenshots/

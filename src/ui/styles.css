@@ -86,3 +86,4 @@ table.sens th:first-child, table.sens td:first-child { text-align: left; }
 .scroll-x { overflow-x: auto; }
 .comments { border-left: 3px solid var(--line); padding-left: 8px; margin: 6px 0; }
 .comments li { padding: 4px 0; border: 0; }
+details > summary { padding: 11px 0; cursor: pointer; min-height: 44px; }
