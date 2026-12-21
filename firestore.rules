@@ -28,6 +28,16 @@ service cloud.firestore {
         && request.resource.data.created_at is string
         && request.resource.data.schema_version is int;
     }
+    // Lead pipeline graph (mirrors src/domain/leads.ts); closed leads reopen to 'qualified' by a manager only.
+    function leadNextOk(from, to, t) {
+      return from == to
+        || (from == 'new' && to in ['qualified', 'disqualified', 'lost'])
+        || (from == 'qualified' && to in ['surveyed', 'disqualified', 'lost'])
+        || (from == 'surveyed' && to in ['quoted', 'disqualified', 'lost'])
+        || (from == 'quoted' && to in ['negotiating', 'won', 'lost', 'disqualified'])
+        || (from == 'negotiating' && to in ['quoted', 'won', 'lost', 'disqualified'])
+        || (from in ['won', 'lost', 'disqualified'] && to == 'qualified' && isManager(t));
+    }
     function stampedUpdate() {
       return request.resource.data.updated_by == uid()
         && request.resource.data.updated_at is string
@@ -72,8 +82,8 @@ service cloud.firestore {
           && request.resource.data.status in ['new', 'qualified', 'surveyed', 'quoted', 'negotiating', 'won', 'lost', 'disqualified']
           && (request.resource.data.status != 'disqualified' || (request.resource.data.disqualification_reason is string && request.resource.data.disqualification_reason.size() >= 3))
           && (request.resource.data.status != 'lost' || (request.resource.data.lost_reason is string && request.resource.data.lost_reason.size() >= 3))
-          // closed leads can only be reopened by a manager
-          && (!(resource.data.status in ['won', 'lost', 'disqualified']) || request.resource.data.status == resource.data.status || isManager(t))
+          // pipeline transitions follow the same graph as the app; closed leads can only be reopened by a manager
+          && leadNextOk(resource.data.status, request.resource.data.status, t)
           // status history is append-only
           && request.resource.data.get('status_history', []).size() >= resource.data.get('status_history', []).size();
         allow delete: if false;
@@ -133,7 +143,8 @@ service cloud.firestore {
       match /tasks/{taskId} {
         allow read: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid());
         allow create: if isMember(t) && stampedCreate(t) && request.resource.data.creator_uid == uid() && request.resource.data.status == 'open'
-          && exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid));
+          && exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid))
+          && get(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid)).data.active == true;
         allow update: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid())
           && stampedUpdate() && unchanged(['creator_uid'])
           // only the creator (or a manager) accepts/rejects, and never their own work
@@ -142,6 +153,7 @@ service cloud.firestore {
           && (request.resource.data.status != 'submitted' || request.resource.data.evidence.size() > 0)
           // hand-over: the new assignee must be a member, and accepted/cancelled tasks cannot be reassigned
           && (unchanged(['assignee_uid']) || (exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid))
+              && get(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid)).data.active == true
               && resource.data.status in ['open', 'in_progress', 'rejected'] && request.resource.data.status == 'open'));
         allow delete: if false;
 

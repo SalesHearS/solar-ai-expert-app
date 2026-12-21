@@ -325,6 +325,7 @@ export const en = {
   'tasks.view.created': 'Created by me',
   'tasks.view.overdue': 'Overdue',
   'tasks.errors.commentLength': 'Comment must be 1–4000 characters.',
+  'tasks.errors.assigneeInactive': 'Choose an active team member.',
   'tasks.errors.handoffNote': 'Explain the hand-over in at least 3 characters.',
   'lead.newTask': 'New task for this lead',
   'lead.activityKind.meeting': 'Meeting',

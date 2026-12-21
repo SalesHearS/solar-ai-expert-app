@@ -125,7 +125,7 @@ export function irr(capexVnd: number, flows: readonly number[]): IrrResult {
     prev = s;
   }
   if (signChanges === 0) return { irrPct: null, reason: 'Cash flows never change sign; IRR is undefined.' };
-  const N = 4000;
+  const N = 1500; // (1+r) steps of ~0.47 %
   const rateAt = (k: number) => 0.01 * 1100 ** (k / N) - 1;
   const brackets: Array<[number, number]> = [];
   let rPrev = rateAt(0);

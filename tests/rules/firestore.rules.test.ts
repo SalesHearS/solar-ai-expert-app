@@ -170,8 +170,13 @@ describe('collaboration: task hand-over, comments, outbox, status history', () =
   });
   it('ALLOW the assignee to hand a task to another member (back to open); DENY handing to a non-member or keeping it in progress', async () => {
     await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'nobody', status: 'open', updated_by: 'salesA', updated_at: now }));
+    await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'gone', status: 'open', updated_by: 'salesA', updated_at: now })); // inactive member
     await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', updated_by: 'salesA', updated_at: now }));
     await assertSucceeds(updateDoc(doc(as('salesA'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', status: 'open', updated_by: 'salesA', updated_at: now }));
+  });
+  it('DENY creating a task for an inactive member', async () => {
+    await assertFails(setDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK9`), task({ assignee_uid: 'gone', status: 'open' })));
+    await assertSucceeds(setDoc(doc(as('mgr'), `tenants/${T1}/tasks/TK8`), task({ assignee_uid: 'salesB', status: 'open' })));
   });
   it('DENY reassigning by someone outside the task, and reassigning a submitted task', async () => {
     await assertFails(updateDoc(doc(as('salesB'), `tenants/${T1}/tasks/TK2`), { assignee_uid: 'salesB', status: 'open', updated_by: 'salesB', updated_at: now }));
@@ -196,6 +201,16 @@ describe('collaboration: task hand-over, comments, outbox, status history', () =
     await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), `tenants/${T1}/leads/L-A`), { status_history: [{ status: 'new', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }] }); });
     await assertFails(updateDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A`), { status_history: [], updated_by: 'salesA', updated_at: now }));
     await assertSucceeds(updateDoc(doc(as('salesA'), `tenants/${T1}/leads/L-A`), { status: 'qualified', status_history: [{ status: 'new', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }, { status: 'qualified', at: now, by: 'salesA' }], updated_by: 'salesA', updated_at: now }));
+  });
+  it('DENY skipping pipeline stages (new → won) and reopening to anything but qualified; ALLOW the normal next stage', async () => {
+    const upd = (who: string, status: string, extra: Record<string, unknown> = {}) => updateDoc(doc(as(who), `tenants/${T1}/leads/L-A`), { status, updated_by: who, updated_at: now, ...extra });
+    await assertFails(upd('salesA', 'won'));
+    await assertFails(upd('salesA', 'quoted'));
+    await assertSucceeds(upd('salesA', 'qualified'));
+    await assertSucceeds(upd('salesA', 'lost', { lost_reason: 'Went with a competitor' }));
+    await assertFails(upd('salesA', 'qualified'));
+    await assertFails(upd('mgr', 'won'));
+    await assertSucceeds(upd('mgr', 'qualified', { lost_reason: null }));
   });
   it('activity mentions must be a short list', async () => {
     const act = (m: unknown) => ({ id: 'A1', tenant_id: T1, lead_id: 'L-A', kind: 'note', summary: 'hi @salesB', occurred_at: now, eligible_for_followup: true, mentions: m, created_at: now, created_by: 'salesA', updated_at: now, updated_by: 'salesA', schema_version: 1 });

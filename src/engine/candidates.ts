@@ -156,27 +156,36 @@ function worstState(states: VerificationState[]): VerificationState {
 }
 
 /**
- * Allocate n modules to planes, best specific yield first, so that every plane's count can be wired as
- * equal strings within the string-length limits. Returns null when n cannot be split that way.
+ * Build an allocator for a fixed set of planes and string limits: allocate n modules to planes, best specific yield
+ * first, so that every plane's count can be wired as equal strings within the string-length limits. The reachable
+ * sums are computed once (O(planes × capacity × options)); each call is then O(planes × options).
  */
-export function allocateStringable(n: number, planes: Array<{ id: string; max: number; specific: number }>, limits: { min: number; max: number }): Array<{ planeId: string; modules: number }> | null {
+export function makeStringableAllocator(planes: Array<{ id: string; max: number; specific: number }>, limits: { min: number; max: number }): (n: number) => Array<{ planeId: string; modules: number }> | null {
   const sorted = [...planes].sort((a, b) => b.specific - a.specific || a.id.localeCompare(b.id));
-  const options = sorted.map((p) => [0, ...stringableCounts(p.max, limits)]);
-  // reach[i] = sums achievable using planes i..end
-  const reach: Array<Set<number>> = Array.from({ length: sorted.length + 1 }, () => new Set<number>());
-  reach[sorted.length]!.add(0);
+  const options = sorted.map((p) => [...stringableCounts(p.max, limits)].sort((a, b) => b - a).concat(0));
+  const cap = sorted.reduce((s, p) => s + p.max, 0);
+  // reach[i][v] = v modules can be placed on planes i..end
+  const reach: Uint8Array[] = Array.from({ length: sorted.length + 1 }, () => new Uint8Array(cap + 1));
+  reach[sorted.length]![0] = 1;
   for (let i = sorted.length - 1; i >= 0; i--) {
-    for (const r of reach[i + 1]!) for (const c of options[i]!) if (r + c <= n) reach[i]!.add(r + c);
+    const next = reach[i + 1]!;
+    const cur = reach[i]!;
+    for (let v = 0; v <= cap; v++) if (next[v]) for (const c of options[i]!) if (v + c <= cap) cur[v + c] = 1;
   }
-  if (!reach[0]!.has(n)) return null;
-  let left = n;
-  const out: Array<{ planeId: string; modules: number }> = [];
-  sorted.forEach((p, i) => {
-    const pick = [...options[i]!].sort((a, b) => b - a).find((c) => c <= left && reach[i + 1]!.has(left - c)) ?? 0;
-    out.push({ planeId: p.id, modules: pick });
-    left -= pick;
-  });
-  return out;
+  return (n: number) => {
+    if (n < 0 || n > cap || !reach[0]![n]) return null;
+    let left = n;
+    return sorted.map((p, i) => {
+      const pick = options[i]!.find((c) => c <= left && reach[i + 1]![left - c] === 1) ?? 0;
+      left -= pick;
+      return { planeId: p.id, modules: pick };
+    });
+  };
+}
+
+/** One-off allocation (see makeStringableAllocator). */
+export function allocateStringable(n: number, planes: Array<{ id: string; max: number; specific: number }>, limits: { min: number; max: number }): Array<{ planeId: string; modules: number }> | null {
+  return makeStringableAllocator(planes, limits)(n);
 }
 
 export function generateOptions(input: EngineInput): EngineOutput {
@@ -223,11 +232,12 @@ export function generateOptions(input: EngineInput): EngineOutput {
     });
     const maxN = sum(planeMax.map((p) => p.max));
     maxByModule.push({ sku: mod.sku, count: maxN });
+    const allocators = new Map(input.inverters.map((inv) => [inv.sku, makeStringableAllocator(planeMax, stringLimits(mod, inv, input.temps))]));
     for (let n = 1; n <= maxN; n++) {
       // cheapest technically valid inverter configuration for n modules, wired per roof plane
       let best: { inv: InverterSpec; count: number; design: StringDesign; plan: MultiPlaneDesign; alloc: Array<{ planeId: string; modules: number }>; price: number } | null = null;
       for (const inv of input.inverters) {
-        const alloc = allocateStringable(n, planeMax, stringLimits(mod, inv, input.temps));
+        const alloc = allocators.get(inv.sku)!(n);
         if (!alloc) { evaluated++; continue; }
         for (let count = 1; count <= 4; count++) {
           evaluated++;

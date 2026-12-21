@@ -309,6 +309,7 @@ export class SalesService {
   async createTask(p: { title: string; assignee_uid: string; due_local_date: string; priority: Task['priority']; lead_id: string | null; checklist: string[] }): Promise<Task> {
     if (p.title.trim().length < 3) throw new ValidationError({ title: 'tasks.errors.titleRequired' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.due_local_date)) throw new ValidationError({ due_local_date: 'tasks.errors.dueRequired' });
+    if (!(await this.listMembers()).some((m) => m.uid === p.assignee_uid && m.active)) throw new ValidationError({ assignee_uid: 'tasks.errors.assigneeInactive' });
     const id = uuid();
     const t: Task = { id, ...this.meta(), lead_id: p.lead_id, title: p.title.trim(), creator_uid: this.session.uid, assignee_uid: p.assignee_uid, due_local_date: p.due_local_date, priority: p.priority, status: 'open', checklist: p.checklist.filter((c) => c.trim()).map((text) => ({ text: text.trim(), done: false })), evidence: [], acceptance_note: null, escalated: false };
     await this.store.create(`${this.tp}/tasks/${id}`, t);
@@ -380,6 +381,8 @@ export class SalesService {
     return { tasks: bucketByDue(tasks, (t) => t.due_local_date, now), awaitingMyReview: review, followups: bucketByDue(fus, (f) => f.due_local_date, now), notifications: notes, unread: notes.filter((n) => !n.read_at).length };
   }
   async markNotificationRead(id: string): Promise<void> {
+    const n = await this.store.get<NotificationRecord>(`${this.tp}/notifications/${id}`).catch(() => null);
+    if (!n || n.recipient_uid !== this.session.uid) throw new Error('Notification not found.');
     await this.store.update(`${this.tp}/notifications/${id}`, { read_at: this.clock() });
   }
 
