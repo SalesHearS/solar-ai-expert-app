@@ -6,6 +6,7 @@ import { ErrorBox } from '../components';
 import { statusLabel, vnd, vndCompact } from '../format';
 import { computeKpis, kpisByRep } from '../../domain/crm';
 import { seedSamplePipeline } from '../../data/demoSeed';
+import { MoveWorkCard } from '../MoveWorkCard';
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 
@@ -71,6 +72,7 @@ export function DashboardPage() {
           </div>
         </div>
       )}
+      <MoveWorkCard onDone={() => data.reload()} />
     </>
   );
 }

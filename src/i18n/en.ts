@@ -440,5 +440,17 @@ export const en = {
   'policy.saved': 'Policy saved.',
   'approvals.policyReasons': 'Why the CFO is needed',
   'approvals.discount': 'Discount requested',
+  'move.title': "Move a person's work",
+  'move.note': 'Hands over every open lead they own or help on, and every open task assigned to them, to another active member. Items frozen by a dispute stay where they are. Each move is audited and both people are notified.',
+  'move.from': 'From',
+  'move.to': 'To',
+  'move.inactive': 'inactive',
+  'move.preview': '{leads} open lead(s) and {tasks} open task(s) would move; {frozen} frozen item(s) stay.',
+  'move.leads': 'Leads',
+  'move.tasks': 'Tasks',
+  'move.reason': 'Reason (shown on each task)',
+  'move.button': 'Move work',
+  'move.done': 'Moved {leads} lead(s) and {tasks} task(s); {frozen} frozen item(s) left in place.',
+  'quote.downloadDxf': 'Layout (DXF)',
 } as const;
 export type MessageKey = keyof typeof en;

@@ -140,6 +140,7 @@ describe('DEMO app flows (jsdom)', () => {
     expect(await screen.findByText(/Issued SAE-\d{8}-[0-9A-F]{8}-V1/)).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Verify integrity' }));
     expect(await screen.findByText(/Hash verified/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Layout (DXF)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'In 3 days' }));
     await waitFor(() => expect(screen.getAllByText(/Due \d{4}-\d{2}-\d{2}/).length).toBeGreaterThan(0));
   }, 30_000);

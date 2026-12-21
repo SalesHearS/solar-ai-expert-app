@@ -6,6 +6,17 @@ import { ErrorBox } from './components';
 import { fmtDateTime, vnd } from './format';
 import { verifyQuote } from '../domain/quote';
 import { downloadQuotePdf } from './pdfDownload';
+import { layoutDxf } from '../domain/dxf';
+import type { QuoteVersion } from '../domain/quote';
+
+function downloadDxf(q: QuoteVersion): void {
+  const d = layoutDxf(q.snapshot, 'balanced');
+  if (!d) throw new Error('This quote has no panel layout to export.');
+  const url = URL.createObjectURL(new Blob([d.content], { type: 'application/dxf' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = d.fileName; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function QuoteVersions({ leadId, refreshKey = 0 }: { leadId: string; refreshKey?: number }) {
   const { service, session } = useApp();
@@ -32,6 +43,7 @@ export function QuoteVersions({ leadId, refreshKey = 0 }: { leadId: string; refr
               <div className="actions">
                 <button onClick={() => downloadQuotePdf(q, 'customer').catch(setErr)}>{t('quote.download')}</button>
                 {internalAllowed && <button onClick={() => downloadQuotePdf(q, 'internal').catch(setErr)}>{t('quote.downloadInternal')}</button>}
+                {bal?.layout?.length ? <button onClick={() => { try { downloadDxf(q); } catch (e) { setErr(e); } }}>{t('quote.downloadDxf')}</button> : null}
                 <button onClick={() => verifyQuote(q).then((ok) => setVerified((v) => ({ ...v, [s.version]: ok })), setErr)}>{t('quote.verify')}</button>
                 {s.version in verified && <span className={`badge ${verified[s.version] ? 'ok' : 'err'}`} role="status">{verified[s.version] ? t('quote.verified') : t('quote.tampered')}</span>}
               </div>

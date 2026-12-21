@@ -412,6 +412,45 @@ export class SalesService {
     await this.server.onEvent({ type: 'task_write', before: t, after: { ...t, ...patch } });
   }
 
+  // ---------- manager: move a person's work ----------
+  /** What a bulk hand-over would move: open leads they own or help on, and their open tasks; frozen items are listed apart. */
+  async workloadOf(uid: string): Promise<{ leads: Lead[]; tasks: Task[]; frozen: Array<{ type: 'lead' | 'task'; id: string; title: string }> }> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can move work between people.');
+    const leads = (await this.listLeads()).filter((l) => !['won', 'lost', 'disqualified'].includes(l.status) && (l.owner_uid === uid || l.assignee_uids.includes(uid)));
+    const tasks = (await this.listTasks()).filter((t) => t.assignee_uid === uid && ['open', 'in_progress', 'rejected'].includes(t.status));
+    const frozen = [...leads.filter((l) => l.dispute_id).map((l) => ({ type: 'lead' as const, id: l.id, title: l.customer_name })), ...tasks.filter((t) => t.dispute_id).map((t) => ({ type: 'task' as const, id: t.id, title: t.title }))];
+    return { leads: leads.filter((l) => !l.dispute_id), tasks: tasks.filter((t) => !t.dispute_id), frozen };
+  }
+
+  /**
+   * Manager/admin: hand over all of one person's open leads and tasks to another active member
+   * (e.g. leave or departure). Items frozen by a dispute stay put and are reported. Each move is audited and notified.
+   */
+  async reassignAllFrom(fromUid: string, toUid: string, note: string, what: { leads: boolean; tasks: boolean } = { leads: true, tasks: true }): Promise<{ leadsMoved: number; tasksMoved: number; skippedFrozen: number }> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can move work between people.');
+    if (fromUid === toUid) throw new Error('Choose a different person to receive the work.');
+    if (note.trim().length < 3) throw new ValidationError({ handoff: 'tasks.errors.handoffNote' });
+    const members = await this.listMembers();
+    const target = members.find((m) => m.uid === toUid && m.active);
+    if (!target) throw new Error('The person receiving the work must be an active member.');
+    if (!members.some((m) => m.uid === fromUid)) throw new Error('Unknown member.');
+    const w = await this.workloadOf(fromUid);
+    let leadsMoved = 0; let tasksMoved = 0;
+    if (what.leads) {
+      for (const l of w.leads) {
+        const owner = l.owner_uid === fromUid ? toUid : l.owner_uid;
+        const team = [...new Set(l.assignee_uids.map((u) => (u === fromUid ? toUid : u)))].filter((u) => u !== owner);
+        await this.reassign(l.id, owner, team);
+        leadsMoved++;
+      }
+    }
+    if (what.tasks) {
+      for (const t of w.tasks) { await this.reassignTask(t.id, toUid, note); tasksMoved++; }
+    }
+    await this.server.audit({ action: 'work.reassign_all', entity: 'member', entity_id: fromUid, after: { to: toUid, leadsMoved, tasksMoved, skippedFrozen: w.frozen.length }, reason: note.trim() });
+    return { leadsMoved, tasksMoved, skippedFrozen: w.frozen.length };
+  }
+
   // ---------- document sync ----------
   async syncDocuments(leadId: string): Promise<DocSyncResult> {
     await this.requireLead(leadId);
