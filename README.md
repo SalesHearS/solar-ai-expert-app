@@ -7,7 +7,10 @@ hashed quote snapshots with PDF, follow-ups in `Asia/Ho_Chi_Minh`, tasks with ev
 trail. Team features: a personal **Inbox** (my tasks, my follow-ups, reviews, mentions), a **KPI dashboard**
 (funnel, stage conversion, quoted and pipeline value, win rate, per-rep table), a **kanban pipeline** with
 accent-insensitive search and filters, lead activity timelines, task comments with `@mentions` and hand-over, and a
-notification outbox ready for Telegram/Zalo (simulated only, see [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)). Backend: Firebase Authentication (Google), Cloud Firestore with Security Rules, Cloud Functions for
+notification outbox ready for Telegram/Zalo (simulated only, see [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)),
+dispute cases, per-customer document filing to Google Drive or OneDrive (simulated only, see
+[docs/DOCUMENT_SYNC.md](docs/DOCUMENT_SYNC.md)), CFO discount/margin thresholds, manager hand-over of a person's
+work, and DXF export of the preliminary panel layout. Backend: Firebase Authentication (Google), Cloud Firestore with Security Rules, Cloud Functions for
 server-side quote issuance, reminders and external APIs (PVGIS, Claude OCR).
 
 > **Release state: `DEMO_ONLY`.** Equipment, prices, tariffs and yields in this repository are synthetic DEMO

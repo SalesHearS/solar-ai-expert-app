@@ -9,6 +9,9 @@
 | Approved pricebook (cost, sell, VAT, labour, shipping, validity, approver) | Not provided | Quotes blocked in production | DEMO pricebook, watermarked |
 | Official tariff (EVN category, tiers/TOU, VAT, effective dates) with reviewer | Not provided | Savings and quotes blocked in production | DEMO tariffs, watermarked |
 | Discount policy and CFO finance assumptions (discount rate, escalation scenario, contingency, O&M) | Not provided | Defaults shown as labelled assumptions | `settings/finance` overrides once provided |
+| CFO discount / margin thresholds | Not provided | Every quote needs CFO commercial approval | DEMO thresholds 5 % / 10 %, labelled DEMO |
+| Google Drive (service account + shared drive) or Microsoft 365 (Entra app + Graph Files permission + drive ID) | Not provided | Documents are not filed outside the app | Simulated Drive/OneDrive in DEMO; records `skipped` in the cloud |
+| Telegram bot token + per-project chat IDs; Zalo OA with API approval, tokens and sales group ID | Not provided | No channel messages leave the app | In-app notifications; simulated outbox |
 | Company quotation template (PDF/DOCX) | Not provided | Generic English PDF layout | Built-in preliminary PDF |
 | Anonymised bills and load curves for validation | Not provided | Self-use stays UNVERIFIED without interval data | Monthly scenario, labelled |
 | Site climate temperatures for string screening | Not provided | Screening uses 10 °C / 70 °C defaults | Labelled assumption on every quote |
