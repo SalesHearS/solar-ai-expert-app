@@ -9,8 +9,11 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 await page.goto(url, { waitUntil: 'networkidle' });
 await page.getByRole('heading', { name: 'Đăng nhập' }).waitFor({ timeout: 20000 });
 await page.getByRole('button', { name: /Demo Sales An/ }).click();
-for (const name of ['Hộp việc', 'Phễu bán hàng', 'Khách hàng', 'Công việc']) {
-  await page.getByRole('link', { name, exact: true }).click();
+const nav = page.getByRole('navigation', { name: 'Main' });
+for (const name of ['Việc hôm nay', 'Phễu bán hàng', 'Khách hàng', 'Công việc', 'Tổng quan']) {
+  const link = nav.getByRole('link', { name, exact: true });
+  if ((await link.count()) === 0) await nav.getByRole('button', { name: 'Thêm' }).click();
+  await link.click();
   await page.getByRole('heading', { level: 1 }).waitFor();
   console.log(`ok: ${name} -> ${page.url()}`);
 }
