@@ -84,6 +84,12 @@ Last updated: 2026-12-22 14:00 (Asia/Ho_Chi_Minh), engine 1.1.0
 - The CFO sets finance assumptions (period, NPV rate, price scenario, degradation, O&M, contingency, daytime load share,
   inverter replacement) in the app; every new quote uses them. Leads and quotes export to CSV (formula-safe, UTF-8 BOM).
   Real project files can be imported in the official app (data stays in Firestore, never in the repo).
+- Sales flow lightened after the owner found it stressful (2026-12-22): survey in 5 screens, quick monthly
+  consumption (VND or kWh, one figure per month or one for all, marked as an estimate), yields and options run
+  automatically, a "Next step" card on each customer. Yield order in the official app: PVGIS via the server
+  (paid plan) → cached PVGIS grid (`pvgis-grid.yml`; PVGIS was unreachable from GitHub and from the office browser
+  on 2026-12-22, so the grid is still empty) → NASA POWER climatology + transposition model (browser call,
+  labelled UNVERIFIED: check against PVGIS before signing).
 - Repository name: the user's own `solar-ai-expert` repo was not reachable by the Claude GitHub App, so the
   work lives in `SalesHearS/solar-ai-expert-app`, created at the user's request.
 

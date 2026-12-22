@@ -55,6 +55,8 @@ const RULES: readonly Rule[] = [
   [/^Same design as Balanced: the roof limits the system size\.$/, () => 'Trùng thiết kế với Cân bằng: diện tích mái giới hạn công suất.'],
 
   [/^DEMO synthetic yield – not PVGIS$/, () => 'Sản lượng mẫu DEMO – không phải PVGIS'],
+  [/^NASA POWER monthly climatology .*Model estimate: check against PVGIS before signing\.$/, () => 'Ước tính từ dữ liệu khí hậu NASA POWER và mô hình mặt nghiêng (tổn thất hệ thống 14%, có tính nhiệt độ). Cần đối chiếu PVGIS trước khi ký hợp đồng.'],
+  [/^PVGIS PVcalc from the cached ([\d.]+)° grid: point ([\d.,]+) \((\d+) km away\), tilt and azimuth interpolated; (\d+)% system loss\.$/, (m) => `PVGIS từ lưới dữ liệu tải sẵn ${m[1]}°: điểm ${m[2]} (cách ${m[3]} km), nội suy theo độ nghiêng và hướng; tổn thất hệ thống ${m[4]}%.`],
 
   // ── Engine: missing data
   [/^Electricity bill \(at least 1, 12 recommended\)$/, () => 'Hóa đơn điện (ít nhất 1, nên có 12)'],

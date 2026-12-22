@@ -320,7 +320,7 @@ export const vi: Record<MessageKey, string> = {
   'survey.roof.yield': 'Nguồn sản lượng điện mặt trời',
   'survey.roof.yieldDemo': 'Dùng sản lượng mẫu DEMO',
   'survey.roof.yieldManual': 'Nhập sản lượng có nguồn',
-  'survey.roof.yieldPvgis': 'Lấy từ PVGIS (máy chủ)',
+  'survey.roof.yieldPvgis': 'Lấy sản lượng (PVGIS, hoặc NASA POWER nếu không kết nối được PVGIS)',
   'survey.roof.yieldMonthly': '12 giá trị theo tháng (kWh/kWp), cách nhau bằng dấu phẩy',
   'survey.roof.yieldSource': 'Nguồn tham chiếu (tài liệu, công cụ và ngày)',
   'survey.roof.yieldState': 'Sản lượng: {state} · {kwh} kWh/kWp/năm',

@@ -318,7 +318,7 @@ export const en = {
   'survey.roof.yield': 'PV yield source',
   'survey.roof.yieldDemo': 'Use DEMO synthetic yield',
   'survey.roof.yieldManual': 'Enter sourced yield manually',
-  'survey.roof.yieldPvgis': 'Fetch from PVGIS (server)',
+  'survey.roof.yieldPvgis': 'Get yield (PVGIS, or NASA POWER if PVGIS is unreachable)',
   'survey.roof.yieldMonthly': '12 monthly values (kWh/kWp), comma-separated',
   'survey.roof.yieldSource': 'Source reference (document, tool and date)',
   'survey.roof.yieldState': 'Yield: {state} · {kwh} kWh/kWp/yr',

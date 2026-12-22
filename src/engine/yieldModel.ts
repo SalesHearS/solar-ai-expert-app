@@ -5,7 +5,7 @@
 import type { VerificationState } from './issues';
 
 export interface YieldSource {
-  kind: 'pvgis' | 'manual' | 'demo_fixture';
+  kind: 'pvgis' | 'nasa_power' | 'manual' | 'demo_fixture';
   /** kWh per kWp for each calendar month (12 values), already including system losses. */
   monthlyKwhPerKwp: number[];
   lossesPct: number;
