@@ -916,6 +916,19 @@ export class SalesService {
     return out;
   }
 
+  // ---------- access log ----------
+  /** Recorded once per browser session after sign-in (ISO/IEC 27001 A.8.15 logging, access reviews). */
+  async recordSignIn(): Promise<void> {
+    await this.server.audit({ action: 'auth.signin', entity: 'member', entity_id: this.session.uid });
+  }
+  /** Manager/admin: the latest sign-in of each member, from the audit log. */
+  async lastSignIns(): Promise<Record<string, string>> {
+    if (!['manager', 'admin'].includes(this.session.role)) return {};
+    const out: Record<string, string> = {};
+    for (const e of await this.listAudit()) if (e.action === 'auth.signin' && !out[e.actor_uid]) out[e.actor_uid] = e.at;
+    return out;
+  }
+
   // ---------- training record (role guide read) ----------
   async acknowledgeGuide(version: string): Promise<void> {
     await this.store.set(`${this.tp}/training_records/${this.session.uid}`, { uid: this.session.uid, tenant_id: this.session.tenantId, role: this.session.role, guide_version: version, acknowledged_at: this.clock() });

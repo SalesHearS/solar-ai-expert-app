@@ -611,6 +611,7 @@ export const en = {
   'training.note': "Note",
   'training.add': "Record a training session",
   'training.save': "Save training",
+  'team.col.lastSignIn': "Last sign-in",
   'install.title': "Installation prices",
   'install.note': "Kept exactly as the company sent them: each line says whether it is a cost or a selling price and whether VAT is included. A price given as a range by size gets size bands from the CFO. Only lines the CFO has confirmed are used in real quotes.",
   'install.empty': "No installation prices yet. The CFO or an admin loads them from the price file.",

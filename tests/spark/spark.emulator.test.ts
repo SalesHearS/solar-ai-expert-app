@@ -203,5 +203,7 @@ describe('Spark plan: the sales flow with no server', () => {
     expect((await team.admin!.svc.listTrainingRecords()).some((x) => x.uid === team.sy!.uid)).toBe(true);
     expect((await team.admin!.svc.exportAll()).collections.quality_issues!.length).toBeGreaterThan(0);
     expect((await team.admin!.svc.setupChecklist()).length).toBe(12);
+    await team.sy!.svc.recordSignIn();
+    expect((await team.admin!.svc.lastSignIns())[team.sy!.uid]).toBeTruthy();
   });
 });

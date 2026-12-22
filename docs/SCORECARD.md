@@ -26,8 +26,8 @@ Assessed on 2026-12-22. "Before" = release of 2026-12-22 morning; "After" = this
 | S6 | Customer voice: satisfaction and complaints (ISO 10002) | 0 | 9 | 1–5 satisfaction per stage; complaints with severity-based due dates |
 | G1 | Roles, approvals, segregation of duties | 9 | 9 | 5 roles enforced by server rules; CFO/engineer approvals; four-eyes verification of corrective actions |
 | G2 | Audit trail and record integrity | 9 | 9 | Append-only audit events; SHA-256 hashed immutable quote versions |
-| G3 | Security and resilience (ISO/IEC 27001 A.8.5, A.8.13) | 5 | 8 | Invitation-only Google sign-in; sign-out after 8 h idle; admin full backup download with weekly reminder. Not in app: 2-step verification is set on each Google account by company policy; Spark plan has no point-in-time recovery |
-| | **Average** | **4.5** | **8.9** | |
+| G3 | Security and resilience (ISO/IEC 27001 A.8.5, A.8.13, A.8.15) | 5 | 8.5 | Invitation-only Google sign-in; sign-out after 8 h idle; every sign-in logged and last sign-in per person on Team (access review); admin full backup download with weekly reminder. Not in app: 2-step verification is set on each Google account by company policy; Spark plan has no point-in-time recovery |
+| | **Average** | **4.5** | **9.0** (8.96) | |
 
 ## Scale 2: IATF 16949 / ISO 9001:2015 clauses applicable to sales and quotation
 
@@ -37,15 +37,15 @@ Assessed on 2026-12-22. "Before" = release of 2026-12-22 morning; "After" = this
 | Q2 | 8.2.2–8.2.3 Requirements review before offer | 9 | 9 | Survey before quote; engineer and CFO approvals |
 | Q3 | 8.5.2 Identification and traceability | 9 | 9 | Report IDs per lead/version; datasheet and tariff versions |
 | Q4 | 7.1.5 Traceability of data and measurement sources | 8 | 9 | Tariffs, installation prices and the emission factor carry their official source and CFO/admin confirmation |
-| Q5 | 6.1 Risks and opportunities | 7 | 8 | Engine blocks on missing real data; issue list per quote; approvals. No separate risk register |
+| Q5 | 6.1 Risks and opportunities (IATF 6.1.2.1) | 7 | 9 | Engine blocks on missing real data; per-customer list of risks to clear before signing, each with the role that clears it; approvals |
 | Q6 | 8.4 Control of external providers (IATF 8.4.2.4) | 4 | 9 | Supplier register with 1–5 ratings (quality, delivery, price, documents), status, history and next review date |
 | Q7 | 9.1.2 Customer satisfaction (IATF 9.1.2.1) | 0 | 9 | Satisfaction per stage; average and % satisfied on the Quality page and in reviews |
 | Q8 | 9.1.3 Analysis and evaluation | 6 | 9 | Sales funnel and per-rep KPIs; quality KPIs; ESG figures |
 | Q9 | 10.2 Nonconformity and corrective action (IATF 10.2.3 problem solving, 10.2.6 complaints) | 3 | 9 | Root cause, corrective action, verification of effectiveness by a different manager, reopen if not effective, severity due dates |
 | Q10 | 10.3 Continual improvement | 3 | 9 | Improvement items; management-review actions become tracked items |
-| Q11 | 7.2–7.3 Competence and awareness | 4 | 8 | Role guides; each person's confirmation of reading their guide shown on Team. Not a competence assessment |
+| Q11 | 7.2–7.3 Competence and awareness (IATF 7.2.1) | 4 | 9 | Role guides with each person's read confirmation; training record (topic, trainer, date, result: can do it alone / needs practice) kept by managers |
 | Q12 | 9.3 Management review (IATF 9.3.2.1) | 2 | 9 | Review record with figures frozen automatically, conclusions and actions |
-| | **Average** | **5.3** | **8.8** | |
+| | **Average** | **5.3** | **9.0** | |
 
 ## The owner's own axes
 

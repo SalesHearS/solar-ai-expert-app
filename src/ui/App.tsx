@@ -23,7 +23,7 @@ import { AuditPage } from './pages/AuditPage';
 import { QualityPage } from './pages/QualityPage';
 import { TeamPage } from './pages/TeamPage';
 import { AutoReminders } from './AutoReminders';
-import { IdleSignOut } from './IdleSignOut';
+import { IdleSignOut, SignInLog } from './IdleSignOut';
 import { NAV_PATH, ROLE_NAV } from './roleNav';
 import { GuidePage, RoleGuide } from './RoleGuide';
 import type { MessageKey } from '../i18n';
@@ -107,6 +107,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
         {ctx.mode === 'demo' && <div className="demo-banner" role="note">{t('app.demoBanner')}</div>}
         {ctx.mode === 'firebase' && <AutoReminders />}
         {ctx.mode === 'firebase' && <IdleSignOut signOut={ctx.signOut} />}
+        {ctx.mode === 'firebase' && <SignInLog />}
         <header className="topbar">
           <span className="brand">{t('app.name')}</span>
           <nav aria-label="Main">

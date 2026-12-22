@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { idleExpired } from './idle';
+import { useApp } from './AppContext';
 
 const KEY = 'sae.lastActive';
 
@@ -18,5 +19,16 @@ export function IdleSignOut({ signOut }: { signOut: () => void }) {
     const timer = window.setInterval(() => { if (idleExpired(read(), Date.now())) { localStorage.removeItem(KEY); signOut(); } }, 60_000);
     return () => { for (const e of events) window.removeEventListener(e, touch); window.clearInterval(timer); };
   }, [signOut]);
+  return null;
+}
+
+/** Records one sign-in event per browser session in the audit log. */
+export function SignInLog() {
+  const { service, session } = useApp();
+  useEffect(() => {
+    const k = `sae.signinLogged.${session.uid}`;
+    try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch { /* private mode */ }
+    void service.recordSignIn().catch(() => undefined);
+  }, [service, session.uid]);
   return null;
 }

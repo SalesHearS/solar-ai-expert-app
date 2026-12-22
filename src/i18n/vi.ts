@@ -613,6 +613,7 @@ export const vi: Record<MessageKey, string> = {
   'training.note': "Ghi chú",
   'training.add': "Ghi buổi đào tạo",
   'training.save': "Lưu buổi đào tạo",
+  'team.col.lastSignIn': "Đăng nhập gần nhất",
   'install.title': "Giá thi công",
   'install.note': "Giữ đúng như công ty gửi: mỗi dòng ghi rõ giá vốn hay giá bán, đã hay chưa gồm VAT. Giá nào là khoảng theo quy mô thì CFO đặt mốc kWp. Chỉ dòng CFO đã xác nhận mới dùng cho báo giá thật.",
   'install.empty': "Chưa có giá thi công. CFO hoặc quản trị nạp từ file giá.",
