@@ -580,6 +580,8 @@ export const vi: Record<MessageKey, string> = {
   'review.actionTitle': "Hành động",
   'review.addAction': "Thêm hành động",
   'review.save': "Lưu cuộc họp",
+  'setup.suppliers': "Đã đánh giá nhà cung cấp, không ai quá hạn đánh giá lại",
+  'setup.backup': "Đã tải bản sao lưu toàn bộ trong 7 ngày qua",
   'install.title': "Giá thi công",
   'install.note': "Giữ đúng như công ty gửi: mỗi dòng ghi rõ giá vốn hay giá bán, đã hay chưa gồm VAT. Giá nào là khoảng theo quy mô thì CFO đặt mốc kWp. Chỉ dòng CFO đã xác nhận mới dùng cho báo giá thật.",
   'install.empty': "Chưa có giá thi công. CFO hoặc quản trị nạp từ file giá.",

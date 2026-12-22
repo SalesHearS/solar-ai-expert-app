@@ -578,6 +578,8 @@ export const en = {
   'review.actionTitle': "Action",
   'review.addAction': "Add action",
   'review.save': "Save review",
+  'setup.suppliers': "Suppliers are evaluated and none is due for review",
+  'setup.backup': "A full backup was downloaded in the last 7 days",
   'install.title': "Installation prices",
   'install.note': "Kept exactly as the company sent them: each line says whether it is a cost or a selling price and whether VAT is included. A price given as a range by size gets size bands from the CFO. Only lines the CFO has confirmed are used in real quotes.",
   'install.empty': "No installation prices yet. The CFO or an admin loads them from the price file.",

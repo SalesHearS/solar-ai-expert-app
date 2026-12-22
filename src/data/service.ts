@@ -940,6 +940,11 @@ export class SalesService {
     const untrained = active.filter((m) => !trained.has(m.uid)).length;
     const pendingInvites = invites.filter((i) => !i.accepted_uid).length;
     const overdueIssues = issues.filter((i) => i.status !== 'closed' && i.due_local_date < today).length;
+    const pastRetention = privacy.retention_months !== null ? (await this.leadsPastRetention().catch(() => [])).length : 0;
+    const suppliers = await this.listSuppliers().catch(() => []);
+    const supplierDue = suppliers.filter((s) => s.next_review_local_date < today).length;
+    const lastBackup = (await this.listAudit().catch(() => [])).find((e) => e.action === 'backup.export')?.at ?? null;
+    const backupFresh = lastBackup !== null && Date.parse(this.clock()) - Date.parse(lastBackup) <= 7 * 86_400_000;
     return [
       { key: 'invites', done: pendingInvites === 0, count: pendingInvites, path: '/team' },
       { key: 'training', done: untrained === 0, count: untrained, path: '/team' },
@@ -949,7 +954,9 @@ export class SalesService {
       { key: 'pricebook', done: realPb, count: null, path: '/data' },
       { key: 'finance', done: finance.set, count: null, path: '/data' },
       { key: 'policy', done: !!policy, count: null, path: '/data' },
-      { key: 'retention', done: privacy.retention_months !== null, count: null, path: '/data' },
+      { key: 'retention', done: privacy.retention_months !== null && pastRetention === 0, count: pastRetention || null, path: '/data' },
+      { key: 'suppliers', done: suppliers.length > 0 && supplierDue === 0, count: supplierDue || null, path: '/quality' },
+      { key: 'backup', done: backupFresh, count: null, path: '/data' },
       { key: 'quality', done: overdueIssues === 0, count: overdueIssues, path: '/quality' },
     ];
   }
