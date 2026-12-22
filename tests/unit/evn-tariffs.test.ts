@@ -35,3 +35,20 @@ describe('EVN tariffs from Decision 2892/QĐ-BCT', () => {
     expect(effectiveTariff(sel, docs, '2027-01-02').id).toBe('EVN-KD-HA-2892-vat10');
   });
 });
+
+describe('EVN schedule sections 5–9 (QĐ 2892/QĐ-BCT)', () => {
+  it('covers every item of the schedule, wholesale items flagged', () => {
+    const items = EVN_FAMILIES.map((f) => f.item);
+    for (const i of ['1.1.1','1.1.2','1.2','1.3','2.1.1','2.1.2','2.2.1','2.2.2','3.1.1','3.1.2','3.2.1','3.2.2','3.3.1','3.3.2','4','5.1','5.2','6.1.1.1','6.1.1.2','6.1.2','6.2.1.1','6.2.1.2','6.2.2','7.1','7.2','8.1.1','8.1.2','8.1.3','8.2.1','8.2.2','9']) expect(items).toContain(i);
+    for (const f of EVN_FAMILIES) expect(!!f.wholesale).toBe(Number(f.item!.split('.')[0]) >= 5);
+  });
+  it('keeps the decision\'s prices', () => {
+    const get = (fam: string) => EVN_FAMILIES.find((f) => f.family === fam)!.tariff;
+    expect(get('EVN-BL-NT-SH')).toMatchObject({ kind: 'tiered', blocks: [{ vndPerKwh: 1582 }, { vndPerKwh: 1795 }, { vndPerKwh: 2236 }, { vndPerKwh: 2754 }, { vndPerKwh: 3142 }] });
+    expect(get('EVN-BL-TH-KHAC')).toEqual({ kind: 'tou', normal: 2929, offPeak: 1782, peak: 5037 });
+    expect(get('EVN-BL-KCN-110-100')).toEqual({ kind: 'tou', normal: 1726, offPeak: 1095, peak: 3150 });
+    expect(get('EVN-BL-CHO')).toEqual({ kind: 'flat', vndPerKwh: 2762 });
+    expect(evnTariffs().filter((x) => x.wholesale)).toHaveLength(16 * 2);
+    expect(evnTariffs().every((x) => x.tariff.reviewedBy === null)).toBe(true);
+  });
+});

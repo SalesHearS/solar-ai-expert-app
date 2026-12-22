@@ -411,6 +411,7 @@ export const vi: Record<MessageKey, string> = {
   'data.tariffs.loaded': 'Đã thêm {added} biểu giá, {kept} biểu giá đã có sẵn.',
   'data.tariffs.reviewed': 'đã kiểm tra',
   'data.tariffs.unreviewed': 'chưa kiểm tra',
+  'data.tariffs.wholesale': 'giá bán cho đơn vị bán lẻ, không dùng báo giá khách',
   'data.tariffs.validity': 'Hiệu lực {from} → {to} · VAT {vat}%',
   'data.tariffs.reviewedBy': 'Người kiểm tra: {who}',
   'data.tariffs.confirm': 'Xác nhận đã kiểm tra',

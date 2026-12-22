@@ -384,7 +384,7 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
 /** Tariffs in force today (one per customer group); the quote itself uses the version effective on its date. */
 function tariffOptions(docs: TariffDoc[]): Array<{ value: string; label: string }> {
   const today = localDate(new Date());
-  const live = docs.filter((d) => !d.family || (d.tariff.effectiveFrom <= today && (d.tariff.effectiveTo === null || d.tariff.effectiveTo >= today)));
+  const live = docs.filter((d) => !d.wholesale && (!d.family || (d.tariff.effectiveFrom <= today && (d.tariff.effectiveTo === null || d.tariff.effectiveTo >= today))));
   return live.sort((a, b) => (a.tariff.demo ? 1 : 0) - (b.tariff.demo ? 1 : 0) || tariffName(a).localeCompare(tariffName(b)))
     .map((x) => ({ value: x.id, label: `${tariffName(x)}${x.tariff.demo ? ' (DEMO)' : x.tariff.reviewedBy ? '' : ` (${t('data.tariffs.unreviewed')})`}` }));
 }

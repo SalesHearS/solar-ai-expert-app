@@ -28,7 +28,9 @@ export const tenantPath = (t: string) => `tenants/${t}`;
 export interface CatalogDoc { tenant_id: string; sku: string; category: string; spec: EquipmentSpec | null; approved: boolean; approved_by: string | null; approved_at: string | null }
 export interface TariffDoc { tenant_id: string; id: string; tariff: Tariff;
   /** Same customer group across validity periods (e.g. VAT change); a quote uses the version effective on its date. */
-  family?: string; label_vi?: string; label_en?: string; reviewed_at?: string | null }
+  family?: string; label_vi?: string; label_en?: string; reviewed_at?: string | null;
+  /** Item number in the decision's schedule; wholesale = price to a retail unit, never offered for a customer quote. */
+  item?: string; wholesale?: boolean }
 
 /** The family member effective on asOf (reviewed first), else the selected document itself. */
 export function effectiveTariff(selected: TariffDoc, all: readonly TariffDoc[], asOf: string): TariffDoc {

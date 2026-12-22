@@ -59,7 +59,7 @@ offline drafts kept encrypted until synced) · missing consent (quote issuance b
 | Panel layout DXF / shading per plane | `dxf.test.ts` (well-formed R12, layers, counts, Vietnamese labels); `shading.test.ts` | PASS |
 | PVGIS / OCR with fallback | adapters, simulated, claude-ocr (mocked SDK) | PASS on mocks; live APIs not called |
 | Free (Spark) mode end to end under the Spark rules: invitations (claim, stranger, double claim, self-escalation blocked), lead → survey → discounted quote → CFO approval, forged approvals/versions blocked, follow-ups, reminders, tasks, team view, nudge, EVN load/review, project import | `npm run test:spark` (6 tests; fail with PERMISSION_DENIED under the Blaze rules, proving enforcement) | PASS |
-| EVN tariffs 2892/QĐ-BCT: prices, TOU hours, VAT periods, version in force on the quote date | `evn-tariffs.test.ts` | PASS |
+| EVN tariffs 2892/QĐ-BCT: prices, TOU hours, VAT periods, all schedule items 1–9 (5–9 hidden from quotes), version in force on the quote date | `evn-tariffs.test.ts` | PASS |
 | CFO finance settings: defaults, role and range checks, used by new quotes | `finance-settings.test.ts` | PASS |
 | Lint / typecheck / unit / integration / e2e | `npm run verify` + CI | PASS (e2e in CI only) |
 | Firestore emulator security tests | `npm run test:rules` | PASS |

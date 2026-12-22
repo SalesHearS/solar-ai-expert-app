@@ -157,7 +157,7 @@ describe('Spark plan: the sales flow with no server', () => {
 
   it('the CFO loads and confirms EVN tariffs; sales imports projects from the sizing file', async () => {
     const r = await team.cfo!.svc.loadEvnTariffs();
-    expect(r.added).toBe(30);
+    expect(r.added).toBe(62);
     await team.cfo!.svc.reviewTariff('EVN-SH-2892-vat8');
     expect((await team.sy!.svc.listTariffs()).find((d) => d.id === 'EVN-SH-2892-vat8')!.tariff.reviewedBy).toMatch(/nguyet/);
     await expect(team.sy!.svc.reviewTariff('EVN-SH-2892-vat10')).rejects.toThrow(/Only the CFO/);

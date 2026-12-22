@@ -8,7 +8,7 @@
 | `ANTHROPIC_API_KEY` (Claude API billing, separate from Claude subscriptions) | Not provided | AI bill reading disabled | Manual bill entry / CSV import |
 | Approved equipment catalog with datasheets (modules, inverters incl. MPPT data, batteries) | Not provided | Only synthetic DEMO equipment | DEMO catalog, watermarked |
 | Approved pricebook (cost, sell, VAT, labour, shipping, validity, approver) | Not provided | Quotes blocked in production | DEMO pricebook, watermarked |
-| Official tariff (EVN category, tiers/TOU, VAT, effective dates) with reviewer | Built in from Decision 2892/QĐ-BCT (2026-11-01); CFO review in app pending | Unreviewed tariffs are marked in the survey | CFO confirms each group in Data → Tariffs |
+| Official tariff (EVN category, tiers/TOU, VAT, effective dates) with reviewer | Built in from Decision 2892/QĐ-BCT (2026-11-01), every schedule item 1–9; items 5–9 are prices to retail units and are hidden from the survey; CFO review in app pending | Unreviewed tariffs are marked in the survey | CFO confirms each group in Data → Tariffs |
 | Discount policy and CFO finance assumptions (discount rate, escalation scenario, contingency, O&M) | Screen ready (Data → Finance); CFO values not set | Defaults shown as labelled assumptions | CFO sets them in the app |
 | CFO discount / margin thresholds | Not provided | Every quote needs CFO commercial approval | DEMO thresholds 5 % / 10 %, labelled DEMO |
 | Google Drive (service account + shared drive) or Microsoft 365 (Entra app + Graph Files permission + drive ID) | Not provided | Documents are not filed outside the app | Simulated Drive/OneDrive in DEMO; records `skipped` in the cloud |

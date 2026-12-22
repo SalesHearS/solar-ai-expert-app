@@ -802,7 +802,7 @@ export class SalesService {
     let added = 0; let kept = 0;
     for (const x of evnTariffs()) {
       if (have.has(x.tariff.id)) { kept++; continue; }
-      const doc: TariffDoc = { tenant_id: this.session.tenantId, id: x.tariff.id, tariff: x.tariff, family: x.family, label_vi: x.label_vi, label_en: x.label_en, reviewed_at: null };
+      const doc: TariffDoc = { tenant_id: this.session.tenantId, id: x.tariff.id, tariff: x.tariff, family: x.family, item: x.item, wholesale: x.wholesale, label_vi: x.label_vi, label_en: x.label_en, reviewed_at: null };
       await this.store.set(`${this.tp}/tariffs/${doc.id}`, doc);
       added++;
     }

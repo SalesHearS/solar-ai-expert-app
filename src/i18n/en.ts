@@ -409,6 +409,7 @@ export const en = {
   'data.tariffs.loaded': '{added} tariff(s) added, {kept} already there.',
   'data.tariffs.reviewed': 'checked',
   'data.tariffs.unreviewed': 'not checked',
+  'data.tariffs.wholesale': 'price to retail units, not for customer quotes',
   'data.tariffs.validity': 'Valid {from} → {to} · VAT {vat}%',
   'data.tariffs.reviewedBy': 'Checked by {who}',
   'data.tariffs.confirm': 'Confirm after checking',

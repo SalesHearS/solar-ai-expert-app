@@ -82,7 +82,7 @@ export function DataPage() {
         {note && <p className="alert info" role="status">{note}</p>}
         <ul className="list">{[...(tariffs.data ?? [])].sort((a, b) => (a.tariff.demo ? 1 : 0) - (b.tariff.demo ? 1 : 0) || a.id.localeCompare(b.id)).map((x) => (
           <li key={x.id}>
-            <strong>{tariffName(x)}</strong> {x.tariff.demo ? <span className="badge demo">DEMO</span> : x.tariff.reviewedBy ? <span className="badge ok">{t('data.tariffs.reviewed')}</span> : <span className="badge warn">{t('data.tariffs.unreviewed')}</span>}
+            {x.item ? `${x.item}. ` : ''}<strong>{tariffName(x)}</strong> {x.wholesale ? <span className="badge">{t('data.tariffs.wholesale')}</span> : null} {x.tariff.demo ? <span className="badge demo">DEMO</span> : x.tariff.reviewedBy ? <span className="badge ok">{t('data.tariffs.reviewed')}</span> : <span className="badge warn">{t('data.tariffs.unreviewed')}</span>}
             <div>{tariffPrices(x)}</div>
             <div className="muted">{t('data.tariffs.validity', { from: x.tariff.effectiveFrom, to: x.tariff.effectiveTo ?? '…', vat: Math.round(x.tariff.vatRate * 100) })} · {x.tariff.sourceDocument}</div>
             {x.tariff.reviewedBy && <div className="muted">{t('data.tariffs.reviewedBy', { who: x.tariff.reviewedBy })}</div>}
