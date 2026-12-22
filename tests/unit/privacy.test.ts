@@ -47,3 +47,15 @@ describe('personal data: access, erasure, retention', () => {
     expect((await admin.leadsPastRetention()).map((l) => l.id)).toEqual([lead.id]);
   });
 });
+
+describe('admin backup', () => {
+  it('exports every collection for an admin only, and records it', async () => {
+    const { as, lead } = await setup();
+    await expect(as('demo-manager', 'manager').exportAll()).rejects.toThrow(/Only an admin/);
+    const b = await as('demo-admin', 'admin').exportAll();
+    expect(b.format).toBe('sae-backup-v1');
+    expect((b.collections.leads as Array<{ id: string }>).some((l) => l.id === lead.id)).toBe(true);
+    expect(b.collections['leads/*/surveys']!.length).toBe(1);
+    expect((await as('demo-admin', 'admin').listAudit()).some((e) => e.action === 'backup.export')).toBe(true);
+  });
+});

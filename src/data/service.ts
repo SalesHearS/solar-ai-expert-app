@@ -891,6 +891,31 @@ export class SalesService {
     await this.server.audit({ action: 'tariff.review', entity: 'tariff', entity_id: id, after: { reviewedBy: next.tariff.reviewedBy } });
   }
 
+  // ---------- backup (Spark plan has no managed backup) ----------
+  /** Admin: a full JSON copy of the company's data, to keep somewhere safe. The download is recorded in the audit log. */
+  async exportAll(): Promise<{ format: 'sae-backup-v1'; tenant_id: string; exported_at: string; exported_by: string; collections: Record<string, unknown[]> }> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can download a full backup.');
+    const tp = this.tp;
+    const top = ['members', 'invites', 'leads', 'quotes', 'approvals', 'tasks', 'disputes', 'pricebooks', 'catalog', 'tariffs', 'install_prices', 'quality_issues', 'customer_feedback', 'training_records', 'settings', 'audit_events'];
+    const collections: Record<string, unknown[]> = {};
+    for (const c of top) collections[c] = await this.store.list(`${tp}/${c}`).catch(() => []);
+    const leadIds = (collections.leads as Lead[]).map((l) => l.id);
+    for (const sub of ['activities', 'followups', 'surveys']) {
+      const all: unknown[] = [];
+      for (const id of leadIds) for (const d of await this.store.list(`${tp}/leads/${id}/${sub}`).catch(() => [])) all.push({ lead_id: id, ...(d as object) });
+      collections[`leads/*/${sub}`] = all;
+    }
+    const versions: unknown[] = [];
+    for (const q of collections.quotes as QuoteHeader[]) versions.push(...await this.store.list(`${tp}/quotes/${q.id}/versions`).catch(() => []));
+    collections['quotes/*/versions'] = versions;
+    const comments: unknown[] = [];
+    for (const tk of collections.tasks as Task[]) for (const c of await this.store.list(`${tp}/tasks/${tk.id}/comments`).catch(() => [])) comments.push({ task_id: tk.id, ...(c as object) });
+    collections['tasks/*/comments'] = comments;
+    const out = { format: 'sae-backup-v1' as const, tenant_id: this.session.tenantId, exported_at: this.clock(), exported_by: this.session.uid, collections };
+    await this.server.audit({ action: 'backup.export', entity: 'tenant', entity_id: this.session.tenantId, after: Object.fromEntries(Object.entries(collections).map(([k, v]) => [k, v.length])) });
+    return out;
+  }
+
   // ---------- training record (role guide read) ----------
   async acknowledgeGuide(version: string): Promise<void> {
     await this.store.set(`${this.tp}/training_records/${this.session.uid}`, { uid: this.session.uid, tenant_id: this.session.tenantId, role: this.session.role, guide_version: version, acknowledged_at: this.clock() });

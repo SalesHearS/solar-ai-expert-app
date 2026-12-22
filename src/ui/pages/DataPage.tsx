@@ -12,6 +12,7 @@ import { FinanceSettingsCard } from '../FinanceSettingsCard';
 import { InstallPricesCard } from '../InstallPrices';
 import { GridFactorCard } from '../EsgCards';
 import { RetentionCard } from '../PrivacyCards';
+import { BackupCard } from '../BackupCard';
 
 export function DataPage() {
   const { service, session } = useApp();
@@ -34,6 +35,7 @@ export function DataPage() {
       <InstallPricesCard />
       <GridFactorCard />
       <RetentionCard />
+      <BackupCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
         <div className="table-wrap"><table>
