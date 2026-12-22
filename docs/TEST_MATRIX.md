@@ -53,6 +53,7 @@ offline drafts kept encrypted until synced) · missing consent (quote issuance b
 | CFO approvals | rules (approvals, pricebooks, commercial policy); approvals UI; `commercial.test.ts` (discount/margin thresholds route to CFO; no policy → CFO for all) | PASS (policy thresholds are DEMO until the CFO sets them) |
 | Manager hand-over of a person's work | `move-work.test.ts` (open leads/tasks move; closed and dispute-frozen stay; audited, notified) | PASS |
 | Document sync (Drive / OneDrive) | `docsync.test.ts`, integration › document sync, rules › document sync records, functions emulator › syncLeadDocuments | PASS on simulated adapters; real Drive/OneDrive not connected |
+| Vietnamese UI and customer PDF | `pdf-customer.test.ts` (vi default, en on request, page structure, no internal economics in the customer renderer); integration › Vietnamese by default + switch; e2e › Vietnamese tour | PASS (e2e in CI) |
 | Panel layout DXF / shading per plane | `dxf.test.ts` (well-formed R12, layers, counts, Vietnamese labels); `shading.test.ts` | PASS |
 | PVGIS / OCR with fallback | adapters, simulated, claude-ocr (mocked SDK) | PASS on mocks; live APIs not called |
 | Lint / typecheck / unit / integration / e2e | `npm run verify` + CI | PASS (e2e in CI only) |

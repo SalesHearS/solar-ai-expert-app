@@ -7,7 +7,13 @@ Release state: **DEMO_ONLY**
 Last updated: 2026-12-22 02:00 (Asia/Ho_Chi_Minh), engine 1.1.0
 
 ## Decisions
-- English-only UI/docs/PDF via i18n keys (`en` active, `vi` reserved, falls back to English).
+- Vietnamese authorised by the owner on 2026-12-22: full `vi` catalog typed against `en` (a missing key fails the
+  typecheck); Vietnamese is the default with a Tiếng Việt / English switch remembered per device. Docs, code and the
+  internal PDF stay English. Some service error messages and chart captions are still English.
+- Customer PDF redesigned after reviewing the owner's draft quotes (see the review doc): page 1 is a decision summary
+  (three options side by side, Balanced recommended, one all-in price each, next steps); detail pages show scope without
+  unit prices or internal codes; assumptions, versions and hash come last. Deviation from 02_PRODUCT_REQUIREMENTS: the
+  customer BOM shows scope and quantities without unit prices; unit prices, cost and margin are in the internal PDF.
 - React 19 + TypeScript 6 + Vite 8 PWA; Firebase Auth (Google), Firestore + Security Rules, Cloud Functions v2
   (`asia-southeast1`) for every trusted write (quote versions, notifications, audit, model runs).
 - Pure deterministic engine (`src/engine`) and domain (`src/domain`) shared by browser, functions and tests.
@@ -120,7 +126,8 @@ Safe fallback: DEMO mode with watermarked synthetic data; full emulator test sui
 - Battery dispatch is self-consumption only (no TOU arbitrage from the grid); string design remains a screening check.
 - `serverRunReminders` scans all leads per tenant; switch to a collection-group query on `followups`
   (index already defined) before tenants grow large.
-- Vietnamese localization awaits explicit authorisation.
+- Vietnamese: remaining English service error messages and chart captions; technical assumptions print in English
+  inside the Vietnamese customer PDF.
 
 ## Next three actions
 1. Create the Firebase staging project and follow `docs/FIREBASE_SETUP.md` steps 1–8; run the staging smoke test.
