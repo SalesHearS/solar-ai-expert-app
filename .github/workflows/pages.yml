@@ -50,3 +50,9 @@ jobs:
           curl -fsS -o /dev/null -w "script HTTP %{http_code}, %{size_download} bytes\n" "${URL}${js}"
           curl -fsS -o /dev/null -w "font HTTP %{http_code}, %{size_download} bytes\n" "${URL}fonts/DejaVuSans.ttf"
           curl -fsS -o /dev/null -w "deep link HTTP %{http_code}\n" "${URL}leads" || true
+      - name: Click through the live site in a phone-size browser
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/live-smoke.mjs "$URL"
