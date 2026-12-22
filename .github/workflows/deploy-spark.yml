@@ -34,7 +34,7 @@ jobs:
           cache: npm
       - name: Install and test
         if: steps.pre.outputs.go == 'true'
-        run: npm ci && node scripts/spark-rules.mjs --check && npm run lint && npm run typecheck && npx vitest run
+        run: npm ci && npm --prefix functions ci && node scripts/spark-rules.mjs --check && npm run lint && npm run typecheck && npx vitest run
       - name: Build for Spark
         if: steps.pre.outputs.go == 'true'
         run: |
