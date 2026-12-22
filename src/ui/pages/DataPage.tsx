@@ -7,6 +7,8 @@ import { CsvImport } from '../CsvImport';
 import { CommercialPolicyCard, StorageSettingsCard } from '../DocumentsCard';
 import { CATALOG_FIELDS, PRICEBOOK_FIELDS, importCatalog, importPricebook } from '../../domain/csv';
 import type { CatalogDoc } from '../../domain/server';
+import { tariffName, tariffPrices } from '../tariffLabels';
+import { FinanceSettingsCard } from '../FinanceSettingsCard';
 
 export function DataPage() {
   const { service, session } = useApp();
@@ -14,6 +16,7 @@ export function DataPage() {
   const pbs = useAsync(() => service.listPricebooks(), [service]);
   const tariffs = useAsync(() => service.listTariffs(), [service]);
   const [err, setErr] = useState<unknown>(null);
+  const [note, setNote] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); pbs.reload(); catalog.reload(); } catch (e) { setErr(e); } };
   const canCatalog = ['engineer', 'cfo', 'admin'].includes(session.role);
   const canPrice = ['cfo', 'admin'].includes(session.role);
@@ -24,6 +27,7 @@ export function DataPage() {
       <ErrorBox error={err} />
       <CommercialPolicyCard />
       <StorageSettingsCard />
+      <FinanceSettingsCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
         <div className="table-wrap"><table>
@@ -73,7 +77,18 @@ export function DataPage() {
       </section>
       <section className="card">
         <h2>{t('data.tariffs')}</h2>
-        <ul className="list">{(tariffs.data ?? []).map((x) => <li key={x.id}><strong>{x.tariff.id}</strong> v{x.tariff.version} · {x.tariff.kind} · {x.tariff.customerCategory} {x.tariff.demo && <span className="badge demo">DEMO</span>}<div className="muted">{x.tariff.sourceDocument}</div></li>)}</ul>
+        <p className="muted">{t('data.tariffs.note')}</p>
+        {canPrice && <button onClick={() => run(async () => { const r = await service.loadEvnTariffs(); setNote(t('data.tariffs.loaded', { added: r.added, kept: r.kept })); tariffs.reload(); })}>{t('data.tariffs.loadEvn')}</button>}
+        {note && <p className="alert info" role="status">{note}</p>}
+        <ul className="list">{[...(tariffs.data ?? [])].sort((a, b) => (a.tariff.demo ? 1 : 0) - (b.tariff.demo ? 1 : 0) || a.id.localeCompare(b.id)).map((x) => (
+          <li key={x.id}>
+            <strong>{tariffName(x)}</strong> {x.tariff.demo ? <span className="badge demo">DEMO</span> : x.tariff.reviewedBy ? <span className="badge ok">{t('data.tariffs.reviewed')}</span> : <span className="badge warn">{t('data.tariffs.unreviewed')}</span>}
+            <div>{tariffPrices(x)}</div>
+            <div className="muted">{t('data.tariffs.validity', { from: x.tariff.effectiveFrom, to: x.tariff.effectiveTo ?? '…', vat: Math.round(x.tariff.vatRate * 100) })} · {x.tariff.sourceDocument}</div>
+            {x.tariff.reviewedBy && <div className="muted">{t('data.tariffs.reviewedBy', { who: x.tariff.reviewedBy })}</div>}
+            {!x.tariff.demo && !x.tariff.reviewedBy && session.role === 'cfo' && <button onClick={() => run(async () => { await service.reviewTariff(x.id); tariffs.reload(); })}>{t('data.tariffs.confirm')}</button>}
+          </li>
+        ))}</ul>
       </section>
     </>
   );

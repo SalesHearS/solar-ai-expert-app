@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import type { AppCtx } from './AppContext';
-import { firebaseServerApi, firebaseSignOut, getFirebase, googleSignIn, resolveSession, watchAuth, type ResolveResult } from '../data/firebase';
+import { firebaseServerApi, firebaseSignOut, getFirebase, googleSignIn, resolveSession, sparkServerApi, watchAuth, type ResolveResult } from '../data/firebase';
+import { firebasePlan } from '../data/config';
 import { FirestoreStore } from '../data/firestoreStore';
 import { SalesService } from '../data/service';
 import { ErrorBox } from './components';
@@ -14,7 +15,8 @@ export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode })
   useEffect(() => watchAuth((u) => { resolveSession(u).then(setState, (e: unknown) => { setError(e); setState({ kind: 'signed_out' }); }); }), []);
   if (state.kind === 'loading') return <p>{t('app.loading')}</p>;
   if (state.kind === 'ok') {
-    const service = new SalesService(new FirestoreStore(getFirebase().db), state.session, firebaseServerApi());
+    const session = state.session;
+    const service = new SalesService(new FirestoreStore(getFirebase().db), session, firebasePlan === 'spark' ? sparkServerApi(() => session) : firebaseServerApi());
     return <>{render({ service, session: state.session, mode: 'firebase', signOut: () => { void draftVault.wipe(); void firebaseSignOut(); } })}</>;
   }
   return (

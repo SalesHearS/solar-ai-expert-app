@@ -20,6 +20,8 @@ import { DisputesPage } from './pages/DisputesPage';
 import { DataPage } from './pages/DataPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
+import { TeamPage } from './pages/TeamPage';
+import { AutoReminders } from './AutoReminders';
 const FirebaseGate = lazy(() => import('./FirebaseGate').then((m) => ({ default: m.FirebaseGate })));
 
 const DEMO_USER_KEY = 'solar-ai-expert-demo-user';
@@ -98,6 +100,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
     <AppContext.Provider value={ctx}>
       <Router>
         {ctx.mode === 'demo' && <div className="demo-banner" role="note">{t('app.demoBanner')}</div>}
+        {ctx.mode === 'firebase' && <AutoReminders />}
         <header className="topbar">
           <span className="brand">{t('app.name')}</span>
           <nav aria-label="Main">
@@ -110,6 +113,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <NavLink to="/disputes">{t('nav.disputes')}</NavLink>
             {['engineer', 'cfo', 'admin', 'manager'].includes(r) && <NavLink to="/data">{t('nav.data')}</NavLink>}
             {['engineer', 'cfo', 'manager', 'admin'].includes(r) && <NavLink to="/approvals">{t('nav.approvals')}</NavLink>}
+            {['manager', 'admin'].includes(r) && <NavLink to="/team">{t('nav.team')}</NavLink>}
             {['manager', 'admin'].includes(r) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
             <button onClick={ctx.signOut}>{t('nav.signOut')}</button>
             <LocaleContext.Consumer>{(set) => <LanguageSwitch onChange={set} />}</LocaleContext.Consumer>
@@ -132,6 +136,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="/data" element={<DataPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/audit" element={<AuditPage />} />
+            <Route path="/team" element={<TeamPage />} />
             <Route path="*" element={<Navigate to="/leads" replace />} />
           </Routes>
         </main>

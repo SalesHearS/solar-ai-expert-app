@@ -7,6 +7,8 @@ import { ErrorBox, Issues, NumberInput, Select, TextInput } from '../components'
 import { fmtDateTime, vnd } from '../format';
 import { stateLabel, tierLabel, tx } from '../../i18n/stored';
 import { RoofPlaneEditor } from '../RoofPlaneEditor';
+import { tariffName } from '../tariffLabels';
+import type { TariffDoc } from '../../domain/server';
 import { FollowupPanel } from '../FollowupPanel';
 import { QuoteVersions } from '../QuoteVersions';
 import { CashflowChart, MonthlyBars, RoofLayoutSvg, SocChart } from '../charts';
@@ -179,7 +181,7 @@ export function SurveyWizard() {
         </section>
       )}
 
-      {step === 4 && <BillsStep ocr={mode === 'firebase' ? 'server' : 'simulated'} leadId={id} s={s} update={update} tariffs={(tariffs.data ?? []).map((x) => ({ value: x.id, label: `${x.tariff.id} v${x.tariff.version}${x.tariff.demo ? ' (DEMO)' : ''}` }))} confirmer={service.session.uid} />}
+      {step === 4 && <BillsStep ocr={mode === 'firebase' ? 'server' : 'simulated'} leadId={id} s={s} update={update} tariffs={tariffOptions(tariffs.data ?? [])} confirmer={service.session.uid} />}
 
       {step === 5 && (
         <section className="card">
@@ -352,4 +354,12 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
       <details className="card"><summary>{t('survey.options.assumptions')}</summary><ul>{ctx.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
     </>
   );
+}
+
+/** Tariffs in force today (one per customer group); the quote itself uses the version effective on its date. */
+function tariffOptions(docs: TariffDoc[]): Array<{ value: string; label: string }> {
+  const today = localDate(new Date());
+  const live = docs.filter((d) => !d.family || (d.tariff.effectiveFrom <= today && (d.tariff.effectiveTo === null || d.tariff.effectiveTo >= today)));
+  return live.sort((a, b) => (a.tariff.demo ? 1 : 0) - (b.tariff.demo ? 1 : 0) || tariffName(a).localeCompare(tariffName(b)))
+    .map((x) => ({ value: x.id, label: `${tariffName(x)}${x.tariff.demo ? ' (DEMO)' : x.tariff.reviewedBy ? '' : ` (${t('data.tariffs.unreviewed')})`}` }));
 }

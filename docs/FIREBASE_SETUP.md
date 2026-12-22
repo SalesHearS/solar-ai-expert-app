@@ -4,6 +4,20 @@ Everything in the repository is ready; these steps need **your Google account** 
 the **Blaze (pay-as-you-go) plan**. Do them for a *staging* project first; repeat for *production* only after
 the release checklist passes.
 
+## 0. Free path (Spark plan) — chosen by the owner on 2026-12-22
+No card and no Cloud Functions. Server steps run in the signed-in browser under `firestore.spark.rules`.
+1. Create one project, Firestore in `asia-southeast1`, enable Google sign-in (steps 1–3 below; skip step 5).
+2. Service account `github-deployer` with Firebase Admin, API Keys Viewer and Service Usage Consumer; download a JSON key.
+3. GitHub → Settings → Secrets → Actions: `FIREBASE_SERVICE_ACCOUNT` (the whole JSON) and `OWNER_EMAIL`
+   (the owner's Google email). Delete the key file afterwards. Never send the key in chat or commit it.
+4. Commit the public web config as `deploy/firebase.web.json` (see `deploy/README.md`).
+5. `.github/workflows/deploy-spark.yml` then deploys rules, indexes and hosting on every push to `main`, invites the
+   owner as admin of tenant `hears` and smoke-tests `https://<project>.web.app/`.
+6. Sign in as the owner → Team page → invite each person with a role. They sign in with that Google email.
+What Spark does not give: scheduled reminders when nobody has the app open (reminders run when someone opens it),
+server-held quote signing (versions are bound to the issuer by rules instead), PVGIS/AI via functions, Cloud Storage
+buckets for photos. Moving to Blaze later uses `firebase.json` and the functions unchanged.
+
 ## 1. Create the projects (your Google account)
 1. <https://console.firebase.google.com> → **Add project** → name e.g. `solar-ai-expert-staging`. Note the
    **project ID**. Repeat later for `solar-ai-expert-prod`.

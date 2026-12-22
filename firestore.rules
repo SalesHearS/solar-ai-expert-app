@@ -45,6 +45,11 @@ service cloud.firestore {
             || exists(/databases/$(database)/documents/tenants/$(t)/disputes/$(request.resource.data.dispute_id)))
         : (isManager(t) && request.resource.data.get('dispute_id', null) == null && onlyChanged(['dispute_id', 'updated_at', 'updated_by']));
     }
+    // Invitations: an admin invites a Google email with a role; the invitee claims it once on first sign-in.
+    function tokenEmail() { return request.auth.token.email.lower(); }
+    function emailVerified() { return signedIn() && request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', null) != null; }
+    function invitePath(t) { return /databases/$(database)/documents/tenants/$(t)/invites/$(tokenEmail()); }
+    function openInvite(t) { return emailVerified() && exists(invitePath(t)) && get(invitePath(t)).data.accepted_uid == null; }
     function stampedUpdate() {
       return request.resource.data.updated_by == uid()
         && request.resource.data.updated_at is string
@@ -54,7 +59,10 @@ service cloud.firestore {
     // Users read their own tenant pointer; it is provisioned by an admin/server.
     match /userTenants/{userId} {
       allow read: if signedIn() && userId == uid();
-      allow write: if false;
+      // Created once by the invitee while claiming an open invitation to that tenant.
+      allow create: if signedIn() && userId == uid() && request.resource.data.keys().hasOnly(['tenant_id'])
+        && openInvite(request.resource.data.tenant_id);
+      allow update, delete: if false;
     }
 
     match /tenants/{t} {
@@ -69,11 +77,34 @@ service cloud.firestore {
           && request.resource.data.tenant_id == t
           && request.resource.data.uid == memberId
           && request.resource.data.active is bool;
+        // The invitee creates their own membership with exactly the invited role and email.
+        allow create: if signedIn() && memberId == uid() && openInvite(t)
+          && request.resource.data.role == get(invitePath(t)).data.role
+          && request.resource.data.tenant_id == t
+          && request.resource.data.uid == uid()
+          && request.resource.data.email.lower() == tokenEmail()
+          && request.resource.data.active == true;
         allow delete: if false;
       }
 
+      match /invites/{email} {
+        allow read: if isManager(t) || (emailVerified() && email == tokenEmail());
+        allow create: if hasRole(t, ['admin']) && request.resource.data.tenant_id == t
+          && request.resource.data.email == email && email == email.lower()
+          && request.resource.data.role in ['sales', 'engineer', 'cfo', 'manager', 'admin']
+          && request.resource.data.invited_by == uid()
+          && request.resource.data.accepted_uid == null;
+        // Admin edits an open invitation; the invitee only marks it accepted, once.
+        allow update: if (hasRole(t, ['admin']) && resource.data.accepted_uid == null && request.resource.data.accepted_uid == null
+            && request.resource.data.role in ['sales', 'engineer', 'cfo', 'manager', 'admin'] && unchanged(['email', 'tenant_id']))
+          || (emailVerified() && email == tokenEmail() && resource.data.accepted_uid == null
+            && request.resource.data.accepted_uid == uid() && onlyChanged(['accepted_uid', 'accepted_at']));
+        allow delete: if hasRole(t, ['admin']) && resource.data.accepted_uid == null;
+      }
+
       match /leads/{leadId} {
-        allow read: if isMember(t) && (canSeeAllLeads(t) || ownsOrAssigned(resource.data));
+        // resource == null: the app checks a new random id is free before creating it (reveals nothing).
+        allow read: if isMember(t) && (resource == null || canSeeAllLeads(t) || ownsOrAssigned(resource.data));
         allow create: if hasRole(t, ['sales', 'manager', 'admin'])
           && stampedCreate(t)
           && request.resource.data.id == leadId
@@ -154,7 +185,7 @@ service cloud.firestore {
       }
 
       match /tasks/{taskId} {
-        allow read: if isMember(t) && (isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid());
+        allow read: if isMember(t) && (resource == null || isManager(t) || resource.data.creator_uid == uid() || resource.data.assignee_uid == uid());
         allow create: if isMember(t) && stampedCreate(t) && request.resource.data.creator_uid == uid() && request.resource.data.status == 'open'
           && exists(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid))
           && get(/databases/$(database)/documents/tenants/$(t)/members/$(request.resource.data.assignee_uid)).data.active == true;
@@ -191,7 +222,7 @@ service cloud.firestore {
         function d() { return resource.data; }
         function nd() { return request.resource.data; }
         function party() { return uid() in d().parties; }
-        allow read: if isMember(t) && (isManager(t) || party() || d().reviewer_uid == uid() || d().appeal_reviewer_uid == uid());
+        allow read: if isMember(t) && (resource == null || isManager(t) || party() || d().reviewer_uid == uid() || d().appeal_reviewer_uid == uid());
         allow create: if isMember(t) && stampedCreate(t) && nd().id == disputeId && nd().raised_by == uid() && uid() in nd().parties
           && nd().status == 'open' && nd().reviewer_uid == null && nd().decision == null && nd().appeal == null
           && nd().evidence_hash is string && nd().evidence_hash.size() == 64
@@ -256,6 +287,9 @@ service cloud.firestore {
       match /settings/{settingId} {
         allow read: if isMember(t);
         allow write: if hasRole(t, ['admin'])
+          || (settingId == 'finance' && hasRole(t, ['cfo']) && request.resource.data.set_by == uid()
+              && request.resource.data.years is int && request.resource.data.years >= 5 && request.resource.data.years <= 30
+              && request.resource.data.discountRatePct is number && request.resource.data.discountRatePct >= 0 && request.resource.data.discountRatePct <= 30)
           || (settingId == 'commercial_policy' && hasRole(t, ['cfo'])
               && request.resource.data.set_by == uid() && request.resource.data.demo == false
               && request.resource.data.max_discount_pct is number && request.resource.data.max_discount_pct >= 0 && request.resource.data.max_discount_pct <= 50

@@ -9,6 +9,10 @@
  * Each member must have signed in once with Google (so a Firebase Auth user exists). Roles: sales, engineer,
  * cfo, manager, admin. The script is idempotent: re-running updates roles and re-activates members.
  * Use --deactivate <email> to remove access (records are kept; access is revoked).
+ *
+ * --invite <email>:<role>[:<Display name>] creates an invitation instead (no prior sign-in needed); the person
+ * joins by signing in with that Google account. Used by the Spark deploy to invite the owner as the first admin.
+ * An invitation is never re-opened once used, and an existing member's role is never changed by --invite.
  */
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -36,6 +40,19 @@ for (const spec of many('member')) {
   await db.doc(`tenants/${tenant}/members/${user.uid}`).set({ uid: user.uid, tenant_id: tenant, email, display_name: user.displayName ?? email, role, active: true, updated_at: now, updated_by: 'provision-script' }, { merge: true });
   await db.collection(`tenants/${tenant}/audit_events`).add({ at: now, actor_uid: 'provision-script', action: 'member.provision', entity: 'member', entity_id: user.uid, after: { role, active: true }, before: null, request_id: `provision-${Date.now()}`, reason: null, server_time: FieldValue.serverTimestamp() });
   console.log(`✓ ${email} → ${role}`);
+}
+for (const spec of many('invite')) {
+  const [rawEmail, role, ...name] = spec.split(':');
+  const email = (rawEmail ?? '').trim().toLowerCase();
+  if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email) || !ROLES.includes(role)) { console.error('Invalid --invite (email:role)'); process.exit(2); }
+  const ref = db.doc(`tenants/${tenant}/invites/${email}`);
+  const cur = await ref.get();
+  if (cur.exists && cur.data().accepted_uid) { console.log('✓ invitation already used; nothing changed'); continue; }
+  const members = await db.collection(`tenants/${tenant}/members`).where('email', '==', email).limit(1).get();
+  if (!members.empty) { console.log('✓ already a member; nothing changed'); continue; }
+  await ref.set({ email, tenant_id: tenant, role, display_name: name.join(':') || email, invited_by: 'provision-script', invited_at: now, accepted_uid: null, accepted_at: null });
+  await db.collection(`tenants/${tenant}/audit_events`).add({ at: now, actor_uid: 'provision-script', action: 'member.invite', entity: 'invite', entity_id: 'owner', after: { role }, before: null, request_id: `provision-${Date.now()}`, reason: null, server_time: FieldValue.serverTimestamp() });
+  console.log(`✓ invitation ready (${role})`); // the email itself is not printed: deploy logs of a public repo are public
 }
 for (const email of many('deactivate')) {
   const user = await auth.getUserByEmail(email);

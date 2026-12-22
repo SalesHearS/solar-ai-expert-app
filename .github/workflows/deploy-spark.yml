@@ -1,0 +1,71 @@
+name: Deploy official app (Firebase Spark, free)
+# Builds the app for the free Spark plan (no Cloud Functions) and deploys rules, indexes and Hosting to the
+# company's Firebase project. Runs on every push to main once deploy/firebase.web.json and the
+# FIREBASE_SERVICE_ACCOUNT secret exist; otherwise it explains what is missing and stops without failing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-spark
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'SalesHearS/solar-ai-expert-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+      HAS_OWNER: ${{ secrets.OWNER_EMAIL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check prerequisites
+        id: pre
+        run: |
+          if [ ! -f deploy/firebase.web.json ]; then echo "::notice::deploy/firebase.web.json is not in the repo yet – nothing to deploy."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$HAS_SA" != "true" ]; then echo "::warning::Repository secret FIREBASE_SERVICE_ACCOUNT is missing – see the setup guide, part F."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.pre.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and test
+        if: steps.pre.outputs.go == 'true'
+        run: npm ci && node scripts/spark-rules.mjs --check && npm run lint && npm run typecheck && npx vitest run
+      - name: Build for Spark
+        if: steps.pre.outputs.go == 'true'
+        run: |
+          cfg=deploy/firebase.web.json
+          export VITE_FIREBASE_API_KEY=$(jq -r .apiKey $cfg)
+          export VITE_FIREBASE_AUTH_DOMAIN=$(jq -r .authDomain $cfg)
+          export VITE_FIREBASE_PROJECT_ID=$(jq -r .projectId $cfg)
+          export VITE_FIREBASE_APP_ID=$(jq -r .appId $cfg)
+          export VITE_FIREBASE_STORAGE_BUCKET=$(jq -r '.storageBucket // ""' $cfg)
+          export VITE_FIREBASE_PLAN=spark VITE_TENANT_ID=hears
+          npm run build
+          echo "PROJECT_ID=$VITE_FIREBASE_PROJECT_ID" >> "$GITHUB_ENV"
+      - name: Authenticate to Google Cloud
+        if: steps.pre.outputs.go == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Deploy rules, indexes and hosting
+        if: steps.pre.outputs.go == 'true'
+        run: npx firebase-tools deploy --config firebase.spark.json --project "$PROJECT_ID" --only firestore:rules,firestore:indexes,hosting --non-interactive
+      - name: Invite the owner as the first admin (once)
+        if: steps.pre.outputs.go == 'true' && env.HAS_OWNER == 'true'
+        env:
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+        run: |
+          npm --prefix functions ci --omit=dev
+          node functions/scripts/provision.mjs --project "$PROJECT_ID" --tenant hears --name "Sales Hears" --invite "$OWNER_EMAIL:admin:Quản trị"
+      - name: Smoke-test the live site
+        if: steps.pre.outputs.go == 'true'
+        run: |
+          url="https://$PROJECT_ID.web.app/"
+          for i in 1 2 3 4 5; do code=$(curl -s -o /tmp/index.html -w '%{http_code}' "$url"); [ "$code" = 200 ] && break; sleep 10; done
+          test "$code" = 200 && grep -q '<div id="root"' /tmp/index.html
+          echo "::notice::Official app is live at $url"

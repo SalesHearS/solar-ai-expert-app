@@ -26,7 +26,16 @@ export interface Actor { uid: string; displayName: string; role: string }
 export const tenantPath = (t: string) => `tenants/${t}`;
 
 export interface CatalogDoc { tenant_id: string; sku: string; category: string; spec: EquipmentSpec | null; approved: boolean; approved_by: string | null; approved_at: string | null }
-export interface TariffDoc { tenant_id: string; id: string; tariff: Tariff }
+export interface TariffDoc { tenant_id: string; id: string; tariff: Tariff;
+  /** Same customer group across validity periods (e.g. VAT change); a quote uses the version effective on its date. */
+  family?: string; label_vi?: string; label_en?: string; reviewed_at?: string | null }
+
+/** The family member effective on asOf (reviewed first), else the selected document itself. */
+export function effectiveTariff(selected: TariffDoc, all: readonly TariffDoc[], asOf: string): TariffDoc {
+  if (!selected.family) return selected;
+  const live = all.filter((d) => d.family === selected.family && d.tariff.effectiveFrom <= asOf && (d.tariff.effectiveTo === null || d.tariff.effectiveTo >= asOf));
+  return live.find((d) => d.tariff.reviewedBy) ?? live[0] ?? selected;
+}
 export type PricebookDoc = Pricebook & { tenant_id: string; created_at: string; created_by: string; updated_at: string; updated_by: string; schema_version: number };
 export interface QuoteHeader { id: string; tenant_id: string; lead_id: string; owner_uid: string; assignee_uids: string[]; latest_version: number; latest_hash: string; latest_report_id: string; demo: boolean; updated_at: string;
   /** Balanced-option total (incl. VAT) of the latest version, for pipeline value; null if that option had no design. */
@@ -51,7 +60,8 @@ export async function prepareEngine(store: DocStore, tenantId: string, survey: S
   const tp = tenantPath(tenantId);
   const pricebook = pickPricebook(await store.list<PricebookDoc>(`${tp}/pricebooks`), asOf);
   const catalog = (await store.list<CatalogDoc>(`${tp}/catalog`)).filter((c) => c.approved);
-  const tariffDoc = survey.tariffId ? await store.get<TariffDoc>(`${tp}/tariffs/${survey.tariffId}`) : null;
+  const selectedTariff = survey.tariffId ? await store.get<TariffDoc>(`${tp}/tariffs/${survey.tariffId}`) : null;
+  const tariffDoc = selectedTariff?.family ? effectiveTariff(selectedTariff, await store.list<TariffDoc>(`${tp}/tariffs`), asOf.slice(0, 10)) : selectedTariff;
   if (!tariffDoc) throw new QuoteBlockedError(['no tariff selected for this survey (BLOCKED_REAL_DATA until an official tariff is loaded)']);
   const specs = catalog.map((c) => c.spec).filter((s): s is EquipmentSpec => s !== null);
   const mounting = catalog.find((c) => c.category === 'mounting')?.sku ?? null;
@@ -67,7 +77,9 @@ export async function prepareEngine(store: DocStore, tenantId: string, survey: S
 }
 
 export interface DiscountRequest { vnd: number; reason: string }
-export interface IssueRequest { tenantId: string; leadId: string; actor: Actor; now: string; validityDays: number; finance: FinanceAssumptions; temps: SiteTemperatures; allowDemo: boolean; hourlyPvPerKwp?: number[] | null; discount?: DiscountRequest | null }
+export interface IssueRequest { tenantId: string; leadId: string; actor: Actor; now: string; validityDays: number; finance: FinanceAssumptions; temps: SiteTemperatures; allowDemo: boolean; hourlyPvPerKwp?: number[] | null; discount?: DiscountRequest | null;
+  /** Spark (no server): the CFO policy may auto-approve only undiscounted quotes; every discount goes to the CFO. */
+  discountsNeedCfo?: boolean }
 
 export async function loadCommercialPolicy(store: DocStore, tenantId: string): Promise<CommercialPolicy | null> {
   const p = await store.get<CommercialPolicy>(`${tenantPath(tenantId)}/settings/commercial_policy`).catch(() => null);
@@ -133,7 +145,10 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
     const prevHeader = await store.get<QuoteHeader>(headerPath);
     if (!prevHeader || prevHeader.latest_version < header.latest_version) await store.set(headerPath, header);
     await writeAudit(store, { id: uuid(), tenant_id: r.tenantId, at: r.now, actor_uid: r.actor.uid, action: 'quote.issue', entity: 'quote_version', entity_id: `${r.leadId}/v${qv.snapshot.version}`, after: { report_id: qv.snapshot.report_id, hash: qv.content_hash, pricebook: qv.snapshot.pricebook, engine: qv.snapshot.engine_version }, request_id: uuid() });
-    const check = checkCommercial(qv.snapshot.options, policy);
+    const policyCheck = checkCommercial(qv.snapshot.options, policy);
+    const check = r.discountsNeedCfo && discountVnd > 0 && !policyCheck.needs_cfo
+      ? { ...policyCheck, needs_cfo: true, reasons: [...policyCheck.reasons, 'Discounts need CFO approval on this plan.'] }
+      : policyCheck;
     for (const kind of ['commercial', 'technical'] as const) {
       const id = `${r.leadId}-v${qv.snapshot.version}-${kind}`;
       const base = { id, tenant_id: r.tenantId, kind, status: 'pending', quote_id: r.leadId, version: qv.snapshot.version, report_id: qv.snapshot.report_id, requested_by: r.actor.uid, requested_at: r.now, decided_by: null as string | null, decided_at: null as string | null, decision_note: null as string | null, updated_at: r.now, updated_by: r.actor.uid };
@@ -156,14 +171,21 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
 export interface ReminderRunResult { notified: number; suppressed: number; skippedAlreadySent: number }
 
 /** Idempotent reminder run for one tenant. Notification doc id = idempotency key; create() fails if it exists. */
-export async function serverRunReminders(store: DocStore, tenantId: string, now: string): Promise<ReminderRunResult> {
+/**
+ * Without a server (Spark plan) each signed-in person runs reminders for themselves: only the leads they can see,
+ * only notifications addressed to them, writes stamped with their own uid.
+ */
+export interface ReminderScope { uid: string; leads: Lead[] }
+
+export async function serverRunReminders(store: DocStore, tenantId: string, now: string, scope: ReminderScope | null = null): Promise<ReminderRunResult> {
   const tp = tenantPath(tenantId);
-  const leads = await store.list<Lead>(`${tp}/leads`);
+  const leads = scope ? scope.leads : await store.list<Lead>(`${tp}/leads`);
   const statusMap = new Map<string, LeadStatus>(leads.map((l) => [l.id, l.status]));
   const followups: Followup[] = [];
   for (const l of leads) followups.push(...(await store.list<Followup>(`${tp}/leads/${l.id}/followups`)));
-  const sentKeys = new Set((await store.list<{ idempotency_key: string }>(`${tp}/notifications`)).map((n) => n.idempotency_key));
-  const res = runScheduler(now, followups, statusMap, sentKeys);
+  const sentKeys = new Set((await store.list<{ idempotency_key: string }>(`${tp}/notifications`, scope ? [{ field: 'recipient_uid', op: '==', value: scope.uid }] : [])).map((n) => n.idempotency_key));
+  const all = runScheduler(now, followups, statusMap, sentKeys);
+  const res = scope ? { ...all, toNotify: all.toNotify.filter((n) => n.recipient_uid === scope.uid) } : all;
   const routes = await loadRoutes(store, tenantId);
   let notified = 0;
   let skipped = res.skippedAlreadySent;
@@ -182,9 +204,9 @@ export async function serverRunReminders(store: DocStore, tenantId: string, now:
   }
   for (const id of res.toSuppress) {
     const f = followups.find((x) => x.id === id)!;
-    await store.update(`${tp}/leads/${f.lead_id}/followups/${id}`, { status: 'suppressed', updated_at: now, updated_by: 'system' });
+    await store.update(`${tp}/leads/${f.lead_id}/followups/${id}`, { status: 'suppressed', updated_at: now, updated_by: scope ? scope.uid : 'system' });
   }
-  if (notified || res.toSuppress.length) await writeAudit(store, { id: uuid(), tenant_id: tenantId, at: now, actor_uid: 'system:scheduler', action: 'reminders.run', entity: 'tenant', entity_id: tenantId, after: { notified, suppressed: res.toSuppress.length, keys: res.toNotify.map((n) => idempotencyKey({ tenant_id: tenantId, id: n.followup_id, due_local_date: n.key.split(':').pop()! })) }, request_id: uuid() });
+  if (notified || res.toSuppress.length) await writeAudit(store, { id: uuid(), tenant_id: tenantId, at: now, actor_uid: scope ? scope.uid : 'system:scheduler', action: 'reminders.run', entity: 'tenant', entity_id: tenantId, after: { notified, suppressed: res.toSuppress.length, keys: res.toNotify.map((n) => idempotencyKey({ tenant_id: tenantId, id: n.followup_id, due_local_date: n.key.split(':').pop()! })) }, request_id: uuid() });
   return { notified, suppressed: res.toSuppress.length, skippedAlreadySent: skipped };
 }
 

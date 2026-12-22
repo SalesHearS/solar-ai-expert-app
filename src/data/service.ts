@@ -21,7 +21,8 @@ import { taskTransition } from '../domain/tasks';
 import { uuid } from '../domain/canonical';
 import type { QuoteVersion } from '../domain/quote';
 import type { Survey } from '../domain/survey';
-import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Lead, LeadStatus, Member, NotificationRecord, Role, Task, TaskComment, TaskStatus } from '../domain/types';
+import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Invite, Lead, LeadStatus, Member, NotificationRecord, Role, Task, TaskComment, TaskStatus } from '../domain/types';
+import { ROLES } from '../domain/types';
 import type { Pricebook } from '../engine/pricebook';
 import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../fixtures/demo';
 import { localDate } from '../engine/time';
@@ -60,13 +61,44 @@ export const demoAdapters = [new SimulatedAdapter('telegram'), new SimulatedAdap
 /** Simulated Google Drive and OneDrive for the DEMO (in-memory folder trees, no OAuth). */
 export const demoStorage = [new SimulatedStorage('gdrive'), new SimulatedStorage('onedrive')];
 
+export interface BrowserServerOptions {
+  fonts?: () => Promise<PdfFonts>;
+  /** DEMO issues watermarked DEMO quotes; a real tenant only does when this is deliberately enabled. */
+  allowDemo?: boolean;
+  /** Spark plan: no server to vouch for the policy check, so every discount goes to the CFO. */
+  discountsNeedCfo?: boolean;
+  /** Spark plan: each person runs reminders for their own leads and notifications. */
+  scopedReminders?: boolean;
+  channelAdapters?: typeof demoAdapters;
+  storageAdapters?: typeof demoStorage;
+}
+
+/** DEMO: the in-browser "server" over the local store, with simulated channels and storage. */
 export function demoServerApi(store: DocStore, session: () => Session, clock: () => string, opts: { fonts?: () => Promise<PdfFonts> } = {}): ServerApi {
+  return browserServerApi(store, session, clock, { ...opts, allowDemo: true, channelAdapters: demoAdapters, storageAdapters: demoStorage });
+}
+
+/**
+ * Server steps run in the signed-in user's browser: the DEMO, and the free Firebase Spark plan (no Cloud Functions),
+ * where Firestore rules (firestore.spark.rules) bind every write to the caller and keep issued records immutable.
+ */
+export function browserServerApi(store: DocStore, session: () => Session, clock: () => string, opts: BrowserServerOptions = {}): ServerApi {
+  const channelAdapters = opts.channelAdapters ?? [];
+  const storageAdapters = opts.storageAdapters ?? [];
   return {
     issueQuote: (leadId, validityDays, finance, discount) => {
       const s = session();
-      return serverIssueQuote(store, { tenantId: s.tenantId, leadId, actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock(), validityDays, finance, temps: DEFAULT_TEMPS, allowDemo: true, discount: discount ?? null });
+      return serverIssueQuote(store, { tenantId: s.tenantId, leadId, actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock(), validityDays, finance, temps: DEFAULT_TEMPS, allowDemo: opts.allowDemo ?? false, discount: discount ?? null, discountsNeedCfo: opts.discountsNeedCfo ?? false });
     },
-    runReminders: () => serverRunReminders(store, session().tenantId, clock()),
+    runReminders: async () => {
+      const s = session();
+      if (!opts.scopedReminders) return serverRunReminders(store, s.tenantId, clock());
+      // Leads this person can see, read the way the rules allow (managers all; others own or assigned).
+      const tp = `tenants/${s.tenantId}/leads`;
+      const leads = ['manager', 'admin', 'cfo'].includes(s.role) ? await store.list<Lead>(tp)
+        : [...new Map([...(await store.list<Lead>(tp, [{ field: 'owner_uid', op: '==', value: s.uid }])), ...(await store.list<Lead>(tp, [{ field: 'assignee_uids', op: 'array-contains', value: s.uid }]))].map((l) => [l.id, l])).values()];
+      return serverRunReminders(store, s.tenantId, clock(), { uid: s.uid, leads });
+    },
     audit: async (e) => { const s = session(); await writeAudit(store, { id: uuid(), tenant_id: s.tenantId, at: clock(), actor_uid: s.uid, request_id: uuid(), ...e }); },
     onEvent: async (e) => {
       const s = session();
@@ -76,12 +108,12 @@ export function demoServerApi(store: DocStore, session: () => Session, clock: ()
       else if (e.type === 'lead_assign') await serverOnLeadAssign(store, s.tenantId, e.before, e.after, s.uid, clock());
       else await serverOnDispute(store, s.tenantId, e.before, e.after, clock());
     },
-    dispatchOutbox: () => dispatchOutbox(store, session().tenantId, demoAdapters, clock()),
+    dispatchOutbox: () => dispatchOutbox(store, session().tenantId, channelAdapters, clock()),
     syncDocuments: async (leadId) => {
       const s = session();
       const fonts = opts.fonts ?? (async () => (await import('./pdfFonts')).loadBrowserFonts());
       const { renderQuotePdf } = await import('../domain/pdf');
-      return serverSyncLeadDocuments(store, s.tenantId, leadId, { adapters: demoStorage, renderPdf: async (q) => renderQuotePdf(q, await fonts(), 'customer'), actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock() });
+      return serverSyncLeadDocuments(store, s.tenantId, leadId, { adapters: storageAdapters, renderPdf: async (q) => renderQuotePdf(q, await fonts(), 'customer'), actor: { uid: s.uid, displayName: s.displayName, role: s.role }, now: clock() });
     },
   };
 }
@@ -101,6 +133,44 @@ export class SalesService {
   async listMembers(): Promise<Member[]> {
     return this.store.list<Member>(`${this.tp}/members`).catch(() => [this.selfMember()]);
   }
+  /** Pipeline export (customers with their latest quote and next follow-up), limited to what this person can see. */
+  async exportPipelineCsv(header: string[], statusLabel: (s: string) => string): Promise<string> {
+    const d = await this.crmData();
+    const { pipelineCsv } = await import('../domain/exportCsv');
+    await this.server.audit({ action: 'export.pipeline', entity: 'tenant', entity_id: this.session.tenantId, after: { rows: d.leads.length } });
+    return pipelineCsv({ ...d, header, statusLabel });
+  }
+
+  // ---------- team: invitations and memberships (admin) ----------
+  async listInvites(): Promise<Invite[]> {
+    if (!['manager', 'admin'].includes(this.session.role)) return [];
+    return (await this.store.list<Invite>(`${this.tp}/invites`)).sort((a, b) => b.invited_at.localeCompare(a.invited_at));
+  }
+  /** Invite a Google account with a role. They join by signing in with that Google account. */
+  async inviteMember(p: { email: string; display_name: string; role: Role }): Promise<Invite> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can invite people.');
+    const email = p.email.trim().toLowerCase();
+    if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)) throw new Error('Enter a valid email address.');
+    if (!ROLES.includes(p.role)) throw new Error('Choose a role.');
+    if ((await this.listMembers()).some((m) => m.email.toLowerCase() === email)) throw new Error('This person is already a member.');
+    const inv: Invite = { email, tenant_id: this.session.tenantId, role: p.role, display_name: p.display_name.trim() || email, invited_by: this.session.uid, invited_at: this.clock(), accepted_uid: null, accepted_at: null };
+    const existing = await this.store.get<Invite>(`${this.tp}/invites/${email}`);
+    if (existing?.accepted_uid) throw new Error('This person is already a member.');
+    if (existing) await this.store.update(`${this.tp}/invites/${email}`, { role: inv.role, display_name: inv.display_name, invited_at: inv.invited_at });
+    else await this.store.create(`${this.tp}/invites/${email}`, inv);
+    await this.server.audit({ action: 'member.invite', entity: 'invite', entity_id: email, after: { role: inv.role } });
+    return inv;
+  }
+  async setMember(uid: string, patch: { role?: Role; active?: boolean }): Promise<void> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can change memberships.');
+    if (uid === this.session.uid) throw new Error('You cannot change your own membership.');
+    const cur = await this.store.get<Member>(`${this.tp}/members/${uid}`);
+    if (!cur) throw new Error('Member not found.');
+    const next: Member = { ...cur, ...(patch.role ? { role: patch.role } : {}), ...(patch.active === undefined ? {} : { active: patch.active }) };
+    await this.store.set(`${this.tp}/members/${uid}`, next);
+    await this.server.audit({ action: 'member.update', entity: 'member', entity_id: uid, before: { role: cur.role, active: cur.active }, after: { role: next.role, active: next.active } });
+  }
+
   private selfMember(): Member { return { uid: this.session.uid, tenant_id: this.session.tenantId, email: this.session.email, display_name: this.session.displayName, role: this.session.role, active: true }; }
 
   // ---------- leads ----------
@@ -151,7 +221,6 @@ export class SalesService {
    * Re-importing the same file skips projects already loaded.
    */
   async importProjects(file: unknown): Promise<{ created: number; skipped: number; leadIds: string[] }> {
-    if (this.store.mode !== 'demo') throw new Error('Project import is only available in DEMO mode for now.');
     if (!['sales', 'manager', 'admin'].includes(this.session.role)) throw new Error('Your role cannot import projects.');
     const parsed = importFileSchema.safeParse(file);
     if (!parsed.success) throw new Error('This file is not a Solar AI Expert project import (format sae-project-import-v1).');
@@ -363,8 +432,27 @@ export class SalesService {
   }
 
   // ---------- quotes ----------
-  async issueQuote(leadId: string, validityDays: number, finance: FinanceAssumptions = DEFAULT_FINANCE, discount: DiscountRequest | null = null): Promise<QuoteVersion> {
-    const qv = await this.server.issueQuote(leadId, validityDays, finance, discount);
+  /** CFO finance assumptions (settings/finance); the labelled defaults until the CFO saves real values. */
+  async getFinance(): Promise<{ finance: FinanceAssumptions; set: boolean; set_by: string | null; set_at: string | null }> {
+    const d = await this.store.get<FinanceAssumptions & { set_by?: string; set_at?: string }>(`${this.tp}/settings/finance`).catch(() => null);
+    if (!d) return { finance: DEFAULT_FINANCE, set: false, set_by: null, set_at: null };
+    const { set_by, set_at, ...rest } = d as FinanceAssumptions & { set_by?: string; set_at?: string; tenant_id?: string };
+    return { finance: { ...DEFAULT_FINANCE, ...rest, approvedDiscountVnd: 0 }, set: true, set_by: set_by ?? null, set_at: set_at ?? null };
+  }
+  async setFinance(p: Pick<FinanceAssumptions, 'years' | 'discountRatePct' | 'priceEscalationPct' | 'pvDegradationPctPerYear' | 'opexPctOfCapexPerYear' | 'opexEscalationPct' | 'contingencyPct' | 'assumedDaytimeLoadShare'> & { inverterReplacementYear: number | null }): Promise<void> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin can set finance assumptions.');
+    const bad = (v: number, lo: number, hi: number) => !(Number.isFinite(v) && v >= lo && v <= hi);
+    if (!Number.isInteger(p.years) || bad(p.years, 5, 30) || bad(p.discountRatePct, 0, 30) || bad(p.priceEscalationPct, -10, 20) || bad(p.pvDegradationPctPerYear, 0, 3)
+      || bad(p.opexPctOfCapexPerYear, 0, 10) || bad(p.opexEscalationPct, -10, 20) || bad(p.contingencyPct, 0, 30) || bad(p.assumedDaytimeLoadShare, 0, 1)
+      || (p.inverterReplacementYear !== null && (!Number.isInteger(p.inverterReplacementYear) || bad(p.inverterReplacementYear, 1, 30)))) throw new Error('A finance value is out of range.');
+    const before = await this.store.get(`${this.tp}/settings/finance`).catch(() => null);
+    const next = { ...p, tenant_id: this.session.tenantId, set_by: this.session.uid, set_at: this.clock() };
+    await this.store.set(`${this.tp}/settings/finance`, next);
+    await this.server.audit({ action: 'settings.finance', entity: 'settings', entity_id: 'finance', before, after: next });
+  }
+
+  async issueQuote(leadId: string, validityDays: number, finance?: FinanceAssumptions, discount: DiscountRequest | null = null): Promise<QuoteVersion> {
+    const qv = await this.server.issueQuote(leadId, validityDays, finance ?? (await this.getFinance()).finance, discount);
     await this.advanceTo(leadId, 'quoted');
     await this.addActivity(leadId, 'quote_issued', `Quote ${qv.snapshot.report_id} issued (SHA-256 ${qv.content_hash.slice(0, 12)}…)`, true);
     await this.ensureNextStep(leadId, `Auto: call back about quote ${qv.snapshot.report_id}`);
@@ -706,6 +794,31 @@ export class SalesService {
     await this.server.audit({ action: 'pricebook.retire', entity: 'pricebook', entity_id: docId });
   }
   listTariffs(): Promise<TariffDoc[]> { return this.store.list<TariffDoc>(`${this.tp}/tariffs`); }
+  /** Load the official EVN tariff set (Decision 2892/QĐ-BCT), unreviewed. Existing documents are never overwritten. */
+  async loadEvnTariffs(): Promise<{ added: number; kept: number }> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin can load tariffs.');
+    const { evnTariffs } = await import('../fixtures/evnTariffs');
+    const have = new Set((await this.listTariffs()).map((d) => d.id));
+    let added = 0; let kept = 0;
+    for (const x of evnTariffs()) {
+      if (have.has(x.tariff.id)) { kept++; continue; }
+      const doc: TariffDoc = { tenant_id: this.session.tenantId, id: x.tariff.id, tariff: x.tariff, family: x.family, label_vi: x.label_vi, label_en: x.label_en, reviewed_at: null };
+      await this.store.set(`${this.tp}/tariffs/${doc.id}`, doc);
+      added++;
+    }
+    await this.server.audit({ action: 'tariff.load', entity: 'tariff', entity_id: 'EVN-2892', after: { added, kept } });
+    return { added, kept };
+  }
+  /** The CFO confirms a tariff against the official decision (and VAT) before it may price a quote. */
+  async reviewTariff(id: string): Promise<void> {
+    if (this.session.role !== 'cfo') throw new Error('Only the CFO can confirm a tariff.');
+    const cur = await this.store.get<TariffDoc>(`${this.tp}/tariffs/${id}`);
+    if (!cur) throw new Error('Tariff not found.');
+    if (cur.tariff.demo) throw new Error('A DEMO tariff cannot be confirmed.');
+    const next: TariffDoc = { ...cur, tariff: { ...cur.tariff, reviewedBy: `${this.session.displayName} (${this.session.uid})` }, reviewed_at: this.clock() };
+    await this.store.set(`${this.tp}/tariffs/${id}`, next);
+    await this.server.audit({ action: 'tariff.review', entity: 'tariff', entity_id: id, after: { reviewedBy: next.tariff.reviewedBy } });
+  }
 
   // ---------- audit ----------
   async listAudit(): Promise<AuditEvent[]> {
@@ -715,6 +828,6 @@ export class SalesService {
 }
 
 /** Client-side preview of the three options (same engine as the server; nothing is issued or stored). */
-export async function previewOptions(service: SalesService, survey: Survey, finance: FinanceAssumptions = DEFAULT_FINANCE) {
-  return prepareEngine(service.store, service.session.tenantId, survey, localDate(new Date()), finance, DEFAULT_TEMPS, null);
+export async function previewOptions(service: SalesService, survey: Survey, finance?: FinanceAssumptions) {
+  return prepareEngine(service.store, service.session.tenantId, survey, localDate(new Date()), finance ?? (await service.getFinance()).finance, DEFAULT_TEMPS, null);
 }

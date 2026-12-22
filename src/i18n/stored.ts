@@ -139,8 +139,25 @@ const RULES: readonly Rule[] = [
   [/^(economy|balanced|premium): margin (.+)% is below the (.+)% floor\.$/, (m) => `${tier(m[1])}: biên lợi nhuận ${m[2]}%, dưới mức sàn ${m[3]}%.`],
   [/^(economy|balanced|premium): margin cannot be computed\.$/, (m) => `${tier(m[1])}: chưa tính được biên lợi nhuận.`],
   [/^No CFO commercial policy is set \(BLOCKED_REAL_DATA\): every quote needs CFO approval\.$/, () => 'Chưa có chính sách thương mại của CFO: mọi báo giá đều cần CFO duyệt.'],
+  [/^Discounts need CFO approval on this plan\.$/, () => 'Ở gói hiện tại, mọi mức giảm giá đều cần CFO duyệt.'],
   [/^Within CFO policy (.+) \(DEMO thresholds\)\.$/, (m) => `Trong chính sách CFO ${m[1]} (ngưỡng DEMO).`],
   [/^Within CFO policy (.+)\.$/, (m) => `Trong chính sách CFO ${m[1]}.`],
+
+  // ── Team
+  [/^Only an admin can invite people\.$/, () => 'Chỉ Quản trị mới mời được thành viên.'],
+  [/^Enter a valid email address\.$/, () => 'Nhập email hợp lệ.'],
+  [/^Choose a role\.$/, () => 'Chọn vai trò.'],
+  [/^This person is already a member\.$/, () => 'Người này đã là thành viên.'],
+  [/^Only an admin can change memberships\.$/, () => 'Chỉ Quản trị mới đổi được thành viên.'],
+  [/^You cannot change your own membership\.$/, () => 'Không tự đổi vai trò hoặc khóa chính mình.'],
+  [/^Member not found\.$/, () => 'Không tìm thấy thành viên.'],
+
+  [/^Only the CFO or an admin can load tariffs\.$/, () => 'Chỉ CFO hoặc Quản trị mới nạp được biểu giá.'],
+  [/^Only the CFO or an admin can set finance assumptions\.$/, () => 'Chỉ CFO hoặc Quản trị mới sửa được thông số tài chính.'],
+  [/^A finance value is out of range\.$/, () => 'Có thông số tài chính nằm ngoài khoảng cho phép.'],
+  [/^Only the CFO can confirm a tariff\.$/, () => 'Chỉ CFO mới xác nhận được biểu giá.'],
+  [/^A DEMO tariff cannot be confirmed\.$/, () => 'Không xác nhận biểu giá DEMO.'],
+  [/^Tariff not found\.$/, () => 'Không tìm thấy biểu giá.'],
 
   // ── Activity log lines and follow-up notes
   [/^Lead created$/, () => 'Tạo khách hàng'],

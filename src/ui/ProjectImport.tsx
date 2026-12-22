@@ -3,12 +3,12 @@ import { t } from '../i18n';
 import { useApp } from './AppContext';
 import { ErrorBox } from './components';
 
-/** DEMO: load the company's project sizing file into this browser only (nothing is uploaded anywhere). */
+/** Load the company's project sizing file: into this browser in DEMO, into the company's database in the official version. */
 export function ProjectImport({ onDone }: { onDone: () => void }) {
   const { service, session, mode } = useApp();
   const [err, setErr] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  if (mode !== 'demo' || !['sales', 'manager', 'admin'].includes(session.role)) return null;
+  if (!['sales', 'manager', 'admin'].includes(session.role)) return null;
   const load = async (f: File | undefined) => {
     if (!f) return;
     setErr(null); setMsg(null);
@@ -20,8 +20,8 @@ export function ProjectImport({ onDone }: { onDone: () => void }) {
   };
   return (
     <details className="card">
-      <summary>{t('import.title')}</summary>
-      <p className="muted">{t('import.note')}</p>
+      <summary>{t(mode === 'demo' ? 'import.title' : 'import.titleLive')}</summary>
+      <p className="muted">{t(mode === 'demo' ? 'import.note' : 'import.noteLive')}</p>
       <ErrorBox error={err} />
       <label className="field">{t('import.choose')}
         <input type="file" accept=".json,application/json" onChange={(e) => void load(e.target.files?.[0])} />

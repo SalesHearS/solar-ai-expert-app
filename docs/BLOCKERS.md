@@ -2,13 +2,14 @@
 
 | Needed | Status | Impact until provided | Safe fallback in place |
 |---|---|---|---|
-| Firebase staging/production projects, Google sign-in enabled, web config, deploy service account | Not provided | App runs only in DEMO mode / emulators | DEMO mode; full emulator test suite |
-| Blaze plan approval + budget alert | Not approved | No server quote issuance, reminders, audit triggers, PVGIS or AI extraction in the cloud | Hosting + Rules can deploy on Spark; DEMO mode in browser |
+| Firebase project (free Spark), Google sign-in, public web config, deploy service account in GitHub Secrets | Guide sent to owner 2026-12-22; waiting | Official site not deployed | DEMO site on GitHub Pages; deploy workflow ready and stops with a notice until provided |
+| Personal Google emails of each team member | Owner and Sales Leader (temporary) given; CFO and CTO pending | Those people cannot be invited yet | Invite later from the Team page |
+| Blaze plan approval + budget alert | Declined for now (owner chose free Spark) | No server quote issuance, reminders, audit triggers, PVGIS or AI extraction in the cloud | Hosting + Rules can deploy on Spark; DEMO mode in browser |
 | `ANTHROPIC_API_KEY` (Claude API billing, separate from Claude subscriptions) | Not provided | AI bill reading disabled | Manual bill entry / CSV import |
 | Approved equipment catalog with datasheets (modules, inverters incl. MPPT data, batteries) | Not provided | Only synthetic DEMO equipment | DEMO catalog, watermarked |
 | Approved pricebook (cost, sell, VAT, labour, shipping, validity, approver) | Not provided | Quotes blocked in production | DEMO pricebook, watermarked |
-| Official tariff (EVN category, tiers/TOU, VAT, effective dates) with reviewer | Not provided | Savings and quotes blocked in production | DEMO tariffs, watermarked |
-| Discount policy and CFO finance assumptions (discount rate, escalation scenario, contingency, O&M) | Not provided | Defaults shown as labelled assumptions | `settings/finance` overrides once provided |
+| Official tariff (EVN category, tiers/TOU, VAT, effective dates) with reviewer | Built in from Decision 2892/QĐ-BCT (2026-11-01); CFO review in app pending | Unreviewed tariffs are marked in the survey | CFO confirms each group in Data → Tariffs |
+| Discount policy and CFO finance assumptions (discount rate, escalation scenario, contingency, O&M) | Screen ready (Data → Finance); CFO values not set | Defaults shown as labelled assumptions | CFO sets them in the app |
 | CFO discount / margin thresholds | Not provided | Every quote needs CFO commercial approval | DEMO thresholds 5 % / 10 %, labelled DEMO |
 | Google Drive (service account + shared drive) or Microsoft 365 (Entra app + Graph Files permission + drive ID) | Not provided | Documents are not filed outside the app | Simulated Drive/OneDrive in DEMO; records `skipped` in the cloud |
 | Telegram bot token + per-project chat IDs; Zalo OA with API approval, tokens and sales group ID | Not provided | No channel messages leave the app | In-app notifications; simulated outbox |

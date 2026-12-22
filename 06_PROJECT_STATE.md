@@ -1,10 +1,10 @@
 # PROJECT STATE | Solar AI Expert
 Project: Solar AI Expert
-Repo URL: https://github.com/SalesHearS/solar-ai-expert-app (private)
+Repo URL: https://github.com/SalesHearS/solar-ai-expert-app (public since 2026-12-22)
 Branch/commit: main — see `git log`; milestone commits M0 → M7, then engine 1.1 and CRM/collaboration commits
-Environment: local + Firebase Emulator Suite + GitHub Actions CI. No staging/production project yet.
+Environment: local + Firebase Emulator Suite + GitHub Actions CI + GitHub Pages (DEMO). Official free (Spark) project: waiting for the owner to create it.
 Release state: **DEMO_ONLY**
-Last updated: 2026-12-22 02:00 (Asia/Ho_Chi_Minh), engine 1.1.0
+Last updated: 2026-12-22 14:00 (Asia/Ho_Chi_Minh), engine 1.1.0
 
 ## Decisions
 - Vietnamese authorised by the owner on 2026-12-22: full `vi` catalog typed against `en` (a missing key fails the
@@ -68,6 +68,22 @@ Last updated: 2026-12-22 02:00 (Asia/Ho_Chi_Minh), engine 1.1.0
   CSMO and CFO on the live site (2026-12-22), with five more fixes: roof names instead of ids in string plans, live
   approval state on quote versions, follow-ups refresh after issuing, the team view refreshes after new data,
   Nudge also lists overdue tasks, and pending approvals sort first.
+- Official release runs on the **free Firebase Spark plan** (owner's choice, 2026-12-22: "free first, buy later").
+  No Cloud Functions: the browser runs the server steps (`sparkServerApi` = `browserServerApi` over Firestore) and
+  `firestore.spark.rules` (generated from `firestore.rules` by `scripts/spark-rules.mjs`; CI checks it is current)
+  binds every write to the caller: versions only by their issuer, approvals pending or policy-approved only without a
+  discount, audit/notifications only as yourself. Any discount goes to the CFO on Spark. Reminders run in the browser
+  at most hourly per person (`AutoReminders`). Hosting: Firebase Hosting `<project>.web.app` via
+  `.github/workflows/deploy-spark.yml` (secrets FIREBASE_SERVICE_ACCOUNT, OWNER_EMAIL; public web config committed as
+  `deploy/firebase.web.json`). GitHub Pages stays the DEMO training site. Blaze path (`firebase.json`, functions) unchanged.
+- People join by invitation: an admin invites an email with a role on the Team page (or `provision.mjs --invite`);
+  the first Google sign-in with that verified email claims it (`claimInvite`), enforced by rules.
+- Official EVN retail tariffs (Decision 2892/QĐ-BCT, effective 2026-11-01; TOU hours per 963/QĐ-BCT; VAT 8% to
+  2026-12-31 then 10%) are built in for 15 customer groups (`src/fixtures/evnTariffs.ts`); they load unreviewed and
+  only the CFO can mark one reviewed. The engine picks the version in force on the quote date.
+- The CFO sets finance assumptions (period, NPV rate, price scenario, degradation, O&M, contingency, daytime load share,
+  inverter replacement) in the app; every new quote uses them. Leads and quotes export to CSV (formula-safe, UTF-8 BOM).
+  Real project files can be imported in the official app (data stays in Firestore, never in the repo).
 - Repository name: the user's own `solar-ai-expert` repo was not reachable by the Claude GitHub App, so the
   work lives in `SalesHearS/solar-ai-expert-app`, created at the user's request.
 
@@ -143,9 +159,11 @@ Safe fallback: DEMO mode with watermarked synthetic data; full emulator test sui
   inside the Vietnamese customer PDF.
 
 ## Next three actions
-1. Create the Firebase staging project and follow `docs/FIREBASE_SETUP.md` steps 1–8; run the staging smoke test.
-2. Load the approved catalog, pricebook (CFO approval in app) and an official tariff; set `settings/finance`.
-3. Run a production-style restore drill on staging and obtain engineer + CFO sign-off before production.
+1. Owner creates the free Firebase project per `docs/FIREBASE_SETUP.md` § 0, adds the two GitHub secrets and sends the
+   public web config; commit `deploy/firebase.web.json`, let `deploy-spark.yml` deploy and smoke-test `<id>.web.app`.
+2. Owner signs in (admin), invites the team; CFO loads and reviews the EVN tariffs, sets finance assumptions and
+   thresholds; load the approved catalog and pricebook; import the real projects file privately.
+3. Full Sales → CSMO → CFO run on the official site before Sunday 2026-12-27.
 
 ## Continuation instruction
 Read this state file and the package in `docs/spec/`. Do not rewrite completed work. Implement the first

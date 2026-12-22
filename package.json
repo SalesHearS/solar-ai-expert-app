@@ -20,7 +20,9 @@
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "verify": "node scripts/verify.mjs",
     "test:functions": "npm --prefix functions run build && firebase emulators:exec --only auth,firestore,functions --project demo-solar-ai-expert \"vitest run --config vitest.functions.config.ts\"",
-    "drill:restore": "rm -rf .drill && firebase emulators:exec --only firestore --project demo-solar-ai-expert --export-on-exit=.drill/export \"vitest run --config vitest.drill.config.ts\" && DRILL_PHASE=verify firebase emulators:exec --only firestore --project demo-solar-ai-expert --import=.drill/export \"vitest run --config vitest.drill.config.ts\""
+    "drill:restore": "rm -rf .drill && firebase emulators:exec --only firestore --project demo-solar-ai-expert --export-on-exit=.drill/export \"vitest run --config vitest.drill.config.ts\" && DRILL_PHASE=verify firebase emulators:exec --only firestore --project demo-solar-ai-expert --import=.drill/export \"vitest run --config vitest.drill.config.ts\"",
+    "test:spark": "firebase emulators:exec --only auth,firestore --project demo-solar-ai-expert \"vitest run --config vitest.spark.config.ts\"",
+    "rules:spark": "node scripts/spark-rules.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",

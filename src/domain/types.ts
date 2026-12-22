@@ -18,6 +18,9 @@ export interface RecordMeta {
 
 export interface Member { uid: string; tenant_id: string; email: string; display_name: string; role: Role; active: boolean }
 
+/** Invitation of a Google account (doc id = lower-case email); claimed once by that account on first sign-in. */
+export interface Invite { email: string; tenant_id: string; role: Role; display_name: string; invited_by: string; invited_at: string; accepted_uid: string | null; accepted_at: string | null }
+
 export interface Consent {
   given: boolean;
   /** What the customer agreed to, in the exact wording shown. */

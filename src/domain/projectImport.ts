@@ -1,6 +1,6 @@
 /**
- * Import of the company's own project sizing sheet (exported to JSON) into the DEMO, so the team can try the
- * workflow on real projects. Data stays in the browser that loads it; the file is never part of the app.
+ * Import of the company's own project sizing sheet (exported to JSON). In the DEMO the data stays in the browser
+ * that loads it; in the official version it goes to the company's Firestore. The file is never part of the app.
  * Only what the sheet states is imported; every gap is listed as missing, nothing is filled in.
  */
 import { z } from 'zod';

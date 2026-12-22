@@ -32,6 +32,10 @@ jobs:
         run: npx vitest run --coverage
       - name: Firestore security rules (emulator)
         run: npm run test:rules
+      - name: Free-plan (Spark) rules are up to date
+        run: node scripts/spark-rules.mjs --check
+      - name: Free-plan (Spark) end-to-end flows (emulator)
+        run: npm run test:spark
       - name: Cloud Functions in emulator (callables + triggers)
         run: npm run test:functions
       - name: Backup/restore drill (emulator export → import → hash verification)

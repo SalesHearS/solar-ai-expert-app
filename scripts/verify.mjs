@@ -9,6 +9,8 @@ const gates = [
   { name: 'Typecheck (tsc -b)', cmd: 'npm run typecheck' },
   { name: 'Unit + integration (Vitest)', cmd: 'npx vitest run' },
   { name: 'Firestore rules (emulator)', cmd: 'npm run test:rules', needs: 'java' },
+  { name: 'Spark rules up to date', cmd: 'node scripts/spark-rules.mjs --check' },
+  { name: 'Spark free-plan flows (emulator)', cmd: 'npm run test:spark', needs: 'java' },
   { name: 'Cloud Functions (emulator)', cmd: 'npm run test:functions', needs: 'java' },
   { name: 'Backup/restore drill (emulator)', cmd: 'npm run drill:restore', needs: 'java' },
   { name: 'Production build (Vite PWA)', cmd: 'npm run build' },
