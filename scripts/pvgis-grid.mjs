@@ -14,7 +14,7 @@ let dataset = null;
 async function pv(lat, lon, angle, aspect) {
   const q = new URLSearchParams({ lat: String(lat), lon: String(lon), peakpower: '1', loss: String(LOSS), angle: String(angle), aspect: String(aspect), mountingplace: 'building', outputformat: 'json' });
   for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await fetch(`${BASE}?${q}`).catch(() => null);
+    const res = await fetch(`${BASE}?${q}`, { signal: AbortSignal.timeout(30000) }).catch((e) => { if (attempt === 0) console.log(`network error ${lat},${lon}: ${e.message}`); return null; });
     if (res && res.status === 200) {
       const j = await res.json();
       const rows = j?.outputs?.monthly?.fixed;
@@ -23,12 +23,16 @@ async function pv(lat, lon, angle, aspect) {
       if (md?.radiation_db && !dataset) dataset = `${md.radiation_db}${md.year_min ? ` ${md.year_min}-${md.year_max}` : ''}`;
       return rows.sort((a, b) => a.month - b.month).map((r) => Math.round(r.E_m * 10));
     }
-    if (res && res.status === 400) return null; // over the sea / outside the database
+    const body = res ? (await res.text().catch(() => '')).slice(0, 160) : 'no response';
+    if (res && res.status >= 400 && res.status < 500 && res.status !== 429) return null; // sea / outside the database
+    if (attempt === 0) console.log(`retry ${lat},${lon},${angle},${aspect}: ${res ? res.status : 'network'} ${body}`);
     await sleep(1000 * 2 ** attempt);
   }
   throw new Error(`PVGIS failed repeatedly at ${lat},${lon},${angle},${aspect}`);
 }
 const points = {};
+const check = await fetch(`${BASE}?lat=10.8&lon=106.7&peakpower=1&loss=14&angle=10&aspect=0&outputformat=json`, { signal: AbortSignal.timeout(30000) }).catch((e) => ({ status: 'network', text: async () => e.message }));
+console.log(`check HCMC: ${check.status} ${(await check.text()).slice(0, 200)}`);
 const cells = lats.flatMap((la) => lons.map((lo) => [la, lo]));
 let i = 0;
 async function worker() {
