@@ -39,7 +39,7 @@ function DisputeCard({ d, onChange }: { d: Dispute; onChange: () => void }) {
         <button onClick={() => void verifyEvidence(d).then(setVerified)}>{t('disputes.verify')}</button>
         {verified !== null && <span role="status" className={verified ? 'badge ok' : 'badge err'}>{verified ? t('disputes.verified') : t('disputes.tampered')}</span>}
       </div>
-      <details><summary>{t('disputes.frozen')}</summary><pre className="evidence">{JSON.stringify(d.frozen_evidence, null, 2)}</pre></details>
+      <details><summary>{t('disputes.frozen')}</summary><pre className="evidence" tabIndex={0}>{JSON.stringify(d.frozen_evidence, null, 2)}</pre></details>
       <details><summary>{t('disputes.history', { n: d.history.length })}</summary><ol className="list">{d.history.map((h, i) => <li key={i}><span className="muted">{fmtDateTime(h.at)} · {name(h.by)}</span> {h.action}{h.note ? `: ${h.note}` : ''}</li>)}</ol></details>
       <ErrorBox error={err} />
       {isMgr && (d.status === 'open' || d.status === 'appealed') && (

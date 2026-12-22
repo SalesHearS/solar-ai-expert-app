@@ -36,7 +36,7 @@ export function PipelinePage() {
         <Select label={t('pipeline.followup')} value={f.followup ?? ''} onChange={(v) => setF({ ...f, followup: (v || null) as LeadFilter['followup'] })} options={[{ value: '', label: t('pipeline.any') }, { value: 'overdue', label: t('pipeline.overdue') }, { value: 'today', label: t('pipeline.today') }, { value: 'none', label: t('pipeline.noFollowup') }]} />
         </div></details>
       </div>
-      <div className="board" aria-label={t('pipeline.title')}>
+      <div className="board" role="region" tabIndex={0} aria-label={t('pipeline.title')}>
         {board.map((col) => (
           <section key={col.status} className="column card" aria-label={statusLabel(col.status)}>
             <h2>{statusLabel(col.status)} <span className="badge">{col.count}</span></h2>
