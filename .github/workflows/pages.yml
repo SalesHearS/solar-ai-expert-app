@@ -35,3 +35,18 @@ jobs:
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Smoke-test the live site
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            html=$(curl -fsSL "$URL" || true)
+            js=$(printf '%s' "$html" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1)
+            if [ -n "$js" ] && printf '%s' "$html" | grep -q 'id="root"'; then break; fi
+            sleep 10
+          done
+          echo "page: $URL  script: $js"
+          test -n "$js"
+          curl -fsS -o /dev/null -w "script HTTP %{http_code}, %{size_download} bytes\n" "${URL}${js}"
+          curl -fsS -o /dev/null -w "font HTTP %{http_code}, %{size_download} bytes\n" "${URL}fonts/DejaVuSans.ttf"
+          curl -fsS -o /dev/null -w "deep link HTTP %{http_code}\n" "${URL}leads" || true
