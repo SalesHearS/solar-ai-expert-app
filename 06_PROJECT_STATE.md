@@ -99,7 +99,9 @@ overflow and 44 px tap-target checks). Docs + trigger-test commit f4e1330: run 5
 Final round: 50871781979 (99f1046, document sync) and 50872667176 (e76db61, CFO policy) PASS. 50873416137 (45c3b2d)
 FAILED in the new tour step (it clicked the New lead link); fixed in cb09c24: run 50874676284 PASS (every step, e2e 15/15 with the new documents and CFO tour screens).
 
-Working URL: none in Firebase (no project yet). DEMO preview (synthetic data, browser-only, owner-private link):
+Working URL: https://saleshears.github.io/solar-ai-expert-app/ (GitHub Pages, DEMO mode, browser-only data; the repo was
+made public by the owner on 2026-12-22; every deploy is smoke-tested by `.github/workflows/pages.yml`, live click-through
+run 50976325930 PASS). No Firebase project yet. DEMO preview (synthetic data, browser-only, owner-private link):
 https://claude.ai/artifact/SPKw3DDxnDipj1HvhMY76p — built with `ARTIFACT=1 npx vite build`; PDF download and
 service worker are disabled by the preview frame. Locally: `npm ci && npm run dev`.
 
