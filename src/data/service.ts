@@ -15,6 +15,7 @@ import { nextActions, STALE_DAYS, teamAttention, tomorrow, type NextAction, type
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { importFileSchema, leadFields, sizingNote } from '../domain/projectImport';
+import { installFileSchema, validTiers, type InstallPriceDoc, type InstallTier } from '../domain/installPrices';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
 import { taskTransition } from '../domain/tasks';
@@ -818,6 +819,45 @@ export class SalesService {
     const next: TariffDoc = { ...cur, tariff: { ...cur.tariff, reviewedBy: `${this.session.displayName} (${this.session.uid})` }, reviewed_at: this.clock() };
     await this.store.set(`${this.tp}/tariffs/${id}`, next);
     await this.server.audit({ action: 'tariff.review', entity: 'tariff', entity_id: id, after: { reviewedBy: next.tariff.reviewedBy } });
+  }
+
+  // ---------- installation price list ----------
+  listInstallPrices(): Promise<InstallPriceDoc[]> { return this.store.list<InstallPriceDoc>(`${this.tp}/install_prices`); }
+  /** CFO/admin loads lines from a private price file. A line that already exists is kept as it is (re-import is safe). */
+  async importInstallPrices(file: unknown): Promise<{ added: number; kept: number }> {
+    if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin can load installation prices.');
+    const parsed = installFileSchema.safeParse(file);
+    if (!parsed.success) throw new Error('This file is not a Solar AI Expert installation price file (format sae-install-prices-v1).');
+    const have = new Set((await this.listInstallPrices()).map((d) => d.id));
+    let added = 0; let kept = 0;
+    for (const l of parsed.data.lines) {
+      if (have.has(l.id)) { kept++; continue; }
+      const doc: InstallPriceDoc = { ...l, tenant_id: this.session.tenantId, source: parsed.data.source, tiers: null, reviewed_by: null, reviewed_at: null, created_by: this.session.uid, created_at: this.clock(), updated_at: this.clock() };
+      await this.store.set(`${this.tp}/install_prices/${l.id}`, doc);
+      added++;
+    }
+    await this.server.audit({ action: 'install_price.import', entity: 'install_price', entity_id: parsed.data.source, after: { added, kept } });
+    return { added, kept };
+  }
+  /** The CFO sets size bands for a price the source gave as a range. Setting bands clears an earlier confirmation. */
+  async setInstallTiers(id: string, tiers: InstallTier[]): Promise<void> {
+    if (this.session.role !== 'cfo') throw new Error('Only the CFO sets size bands.');
+    const cur = await this.store.get<InstallPriceDoc>(`${this.tp}/install_prices/${id}`);
+    if (!cur) throw new Error('Price line not found.');
+    if (cur.amount !== null) throw new Error('This line has one price; size bands are only for ranges.');
+    const err = validTiers(tiers, cur);
+    if (err) throw new Error(err);
+    await this.store.set(`${this.tp}/install_prices/${id}`, { ...cur, tiers, reviewed_by: null, reviewed_at: null, updated_at: this.clock() });
+    await this.server.audit({ action: 'install_price.tiers', entity: 'install_price', entity_id: id, after: { tiers } });
+  }
+  /** The CFO confirms a line before it may be relied on in a quote. */
+  async reviewInstallPrice(id: string): Promise<void> {
+    if (this.session.role !== 'cfo') throw new Error('Only the CFO can confirm a price line.');
+    const cur = await this.store.get<InstallPriceDoc>(`${this.tp}/install_prices/${id}`);
+    if (!cur) throw new Error('Price line not found.');
+    const reviewed_by = `${this.session.displayName} (${this.session.uid})`;
+    await this.store.set(`${this.tp}/install_prices/${id}`, { ...cur, reviewed_by, reviewed_at: this.clock(), updated_at: this.clock() });
+    await this.server.audit({ action: 'install_price.review', entity: 'install_price', entity_id: id, after: { reviewed_by } });
   }
 
   // ---------- audit ----------

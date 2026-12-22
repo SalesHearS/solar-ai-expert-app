@@ -297,6 +297,13 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Installation price list: every member reads (quote options); the CFO or an admin writes, never deletes.
+      match /install_prices/{lineId} {
+        allow read: if isMember(t);
+        allow create, update: if hasRole(t, ['cfo', 'admin']) && request.resource.data.tenant_id == t && request.resource.data.id == lineId;
+        allow delete: if false;
+      }
+
       match /audit_events/{eventId} {
         allow read: if isManager(t) || (isMember(t) && resource == null);
         allow create: if isMember(t) && request.resource.data.tenant_id == t && request.resource.data.actor_uid == uid();

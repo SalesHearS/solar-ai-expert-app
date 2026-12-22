@@ -10,6 +10,8 @@ import { RoofPlaneEditor } from '../RoofPlaneEditor';
 import { tariffName } from '../tariffLabels';
 import type { TariffDoc } from '../../domain/server';
 import { FollowupPanel } from '../FollowupPanel';
+import { InstallChoicePanel, InstallEstimateList } from '../InstallPrices';
+import type { InstallChoice, InstallPriceDoc } from '../../domain/installPrices';
 import { QuoteVersions } from '../QuoteVersions';
 import { CashflowChart, MonthlyBars, RoofLayoutSvg, SocChart } from '../charts';
 import { previewOptions } from '../../data/service';
@@ -47,6 +49,7 @@ export function SurveyWizard() {
   const loaded = useAsync(() => service.getSurvey(id), [service, id]);
   const catalog = useAsync(() => service.listCatalog(), [service]);
   const tariffs = useAsync(() => service.listTariffs(), [service]);
+  const installs = useAsync(() => service.listInstallPrices().catch(() => []), [service]);
   const [edited, setS] = useState<Survey | null>(null);
   const [newId] = useState(() => uuid());
   const [createdAt] = useState(() => new Date().toISOString());
@@ -221,8 +224,9 @@ export function SurveyWizard() {
           <label className="check"><input type="checkbox" checked={s.goals.wantsExpansion} onChange={(e) => update({ goals: { ...s.goals, wantsExpansion: e.target.checked } })} /> {t('survey.goals.expansion')}</label>
           <label className="field">{t('survey.goals.notes')}<textarea value={s.goals.notes} onChange={(e) => update({ goals: { ...s.goals, notes: e.target.value } })} /></label>
         </details>
+          <InstallChoicePanel s={s} update={update} lines={installs.data ?? []} />
           <button className={ctx ? '' : 'primary'} disabled={busy} onClick={() => void runOptions()}>{t(ctx ? 'survey.options.rerun' : 'survey.options.run')}</button>
-          {ctx && <OptionsView ctx={ctx} />}
+          {ctx && <OptionsView ctx={ctx} installs={installs.data ?? []} install={s.install} />}
         </section>
       )}
 
@@ -317,7 +321,7 @@ function BillsStep({ s, update, tariffs, docs, confirmer, ocr, leadId }: { s: Su
   );
 }
 
-function OptionsView({ ctx }: { ctx: EngineContext }) {
+function OptionsView({ ctx, installs, install }: { ctx: EngineContext; installs: InstallPriceDoc[]; install: InstallChoice | null | undefined }) {
   const out = ctx.out;
   return (
     <>
@@ -350,6 +354,7 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
                   <dt>{t('survey.options.payback')}</dt><dd>{c.finance.simplePaybackYears === null ? '—' : t('survey.options.years', { n: num(c.finance.simplePaybackYears, 1) })}</dd>
                 </dl>
               )}
+              {c && <InstallEstimateList lines={installs} choice={install} kwp={c.dcKwp} />}
               <ul>{o.explanation.map((e, i) => <li key={i} className="muted">{tx(e)}</li>)}</ul>
               {c && (
                 <details>

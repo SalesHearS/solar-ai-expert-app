@@ -5,6 +5,7 @@ import type { YieldSource } from '../engine/yieldModel';
 import { DAYS_IN_MONTH } from '../engine/yieldModel';
 import { parseLocalDate } from '../engine/time';
 import { issue, type EngineIssue } from '../engine/issues';
+import type { InstallChoice } from './installPrices';
 
 export interface BillEntry {
   id: string;
@@ -42,6 +43,8 @@ export interface Survey {
   goals: Goals & { notes: string };
   yields: Record<string, YieldSource>;
   photos: string[];
+  /** How the panels are mounted (installation price list options). Optional for older surveys. */
+  install?: InstallChoice | null;
   updated_at: string;
 }
 
@@ -163,6 +166,8 @@ export function buildEngineInput(p: BuildInputParams): { input: EngineInput; ass
   if (p.survey.roofPlanes.some((r) => p.survey.yields[r.id]?.kind === 'nasa_power')) assumptions.push('Solar yield is a model estimate from NASA POWER long-term climate data at the site (not a site measurement); the engineer checks it before a contract is signed.');
   const est = p.survey.bills.find((b) => b.estimate)?.estimate;
   if (est) assumptions.push(`Consumption entered quickly, not from each bill: ${est} Check against the customer's bills before signing.`);
+  const inst = p.survey.install;
+  if (inst) assumptions.push(`Mounting: ${inst.mount === 'frame' ? 'galvanised steel frame' : 'flush on the existing roof'}${inst.safety ? ', with the raised-frame / high-wind safety option' : ''}. Installation is priced from the company's installation price list once the CFO confirms it.`);
   return {
     input: {
       asOfDate: p.asOfDate, planes: p.survey.roofPlanes,

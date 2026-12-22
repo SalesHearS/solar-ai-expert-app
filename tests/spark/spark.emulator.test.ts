@@ -161,6 +161,16 @@ describe('Spark plan: the sales flow with no server', () => {
     await team.cfo!.svc.reviewTariff('EVN-SH-2892-vat8');
     expect((await team.sy!.svc.listTariffs()).find((d) => d.id === 'EVN-SH-2892-vat8')!.tariff.reviewedBy).toMatch(/nguyet/);
     await expect(team.sy!.svc.reviewTariff('EVN-SH-2892-vat10')).rejects.toThrow(/Only the CFO/);
+    const prices = { format: 'sae-install-prices-v1', source: 'test sheet', lines: [{ id: 'flush-labor', group: 'flush', label_vi: 'Nhân công', basis: 'cost', vat: 'incl', vat_rate: 0.08, unit: 'vnd_per_kwp', min: 500, max: 700 }] };
+    await expect(team.sy!.svc.importInstallPrices(prices)).rejects.toThrow(/CFO or an admin/);
+    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 1, kept: 0 });
+    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 0, kept: 1 });
+    await team.cfo!.svc.setInstallTiers('flush-labor', [{ upToKwp: 20, vndPerKwp: 700 }, { upToKwp: null, vndPerKwp: 500 }]);
+    await team.cfo!.svc.reviewInstallPrice('flush-labor');
+    const seen = (await team.sy!.svc.listInstallPrices())[0]!;
+    expect(seen.reviewed_by).toMatch(/nguyet/);
+    expect(seen.tiers).toHaveLength(2);
+    await expect(team.sy!.svc.reviewInstallPrice('flush-labor')).rejects.toThrow(/Only the CFO/);
     const file = { format: 'sae-project-import-v1', source: 'test sheet', projects: [{ ref: 'T-1', title: 'Dự án thử', contact_person: 'Anh A', site_name: null, address: 'Địa chỉ thử', maps_url: null, gps: null, roofs: [], monthly_kwh_min: null, monthly_kwh_max: null, daily_kwh_min: null, daily_kwh_max: null, grid_phase: null, recommended: [], alternatives: [], inverter: null, battery: null, notes: [] }] };
     const imp = await team.sy!.svc.importProjects(file);
     expect(imp.created).toBe(1);

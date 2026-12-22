@@ -54,6 +54,7 @@ const RULES: readonly Rule[] = [
   [/^Same design as Economy: it is both the fastest payback and the highest NPV\.$/, () => 'Trùng thiết kế với Tiết kiệm: vừa hoàn vốn nhanh nhất vừa có NPV cao nhất.'],
   [/^Same design as Balanced: the roof limits the system size\.$/, () => 'Trùng thiết kế với Cân bằng: diện tích mái giới hạn công suất.'],
 
+  [/^Mounting: (galvanised steel frame|flush on the existing roof)(, with the raised-frame \/ high-wind safety option)?\. Installation is priced from the company's installation price list once the CFO confirms it\.$/, (m) => `Cách lắp: ${m[1] === 'galvanised steel frame' ? 'khung sắt mạ kẽm' : 'áp mái'}${m[2] ? ', có phương án an toàn khi nâng giàn cao, nơi gió lớn' : ''}. Chi phí lắp đặt tính theo bảng giá thi công của công ty sau khi CFO xác nhận.`],
   [/^DEMO synthetic yield – not PVGIS$/, () => 'Sản lượng mẫu DEMO – không phải số liệu nắng thật'],
   [/^NASA POWER monthly climatology .*Model estimate: check against PVGIS before signing\.$/, () => 'Sản lượng ước tính từ số liệu nắng nhiều năm của NASA tại vị trí công trình, đã trừ hao hụt hệ thống và nhiệt độ. Là số ước tính cho báo giá sơ bộ; kỹ sư kiểm tra lại trước khi ký hợp đồng.'],
   [/^PVGIS PVcalc from the cached ([\d.]+)° grid: point ([\d.,]+) \((\d+) km away\), tilt and azimuth interpolated; (\d+)% system loss\.$/, (m) => `Số liệu nắng PVGIS của Ủy ban châu Âu (tải sẵn), điểm gần nhất cách ${m[3]} km, tính theo độ nghiêng và hướng mái; tổn thất hệ thống ${m[4]}%.`],

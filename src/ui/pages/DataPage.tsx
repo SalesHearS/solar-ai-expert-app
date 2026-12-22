@@ -9,6 +9,7 @@ import { CATALOG_FIELDS, PRICEBOOK_FIELDS, importCatalog, importPricebook } from
 import type { CatalogDoc } from '../../domain/server';
 import { tariffName, tariffPrices } from '../tariffLabels';
 import { FinanceSettingsCard } from '../FinanceSettingsCard';
+import { InstallPricesCard } from '../InstallPrices';
 
 export function DataPage() {
   const { service, session } = useApp();
@@ -28,6 +29,7 @@ export function DataPage() {
       <CommercialPolicyCard />
       <StorageSettingsCard />
       <FinanceSettingsCard />
+      <InstallPricesCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
         <div className="table-wrap"><table>
