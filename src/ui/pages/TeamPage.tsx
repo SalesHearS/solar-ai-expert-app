@@ -49,7 +49,7 @@ export function TeamPage() {
       )}
       <section className="card" aria-label={t('team.members')}>
         <h2>{t('team.members')}</h2>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t('team.col.name')}</th><th>{t('team.col.email')}</th><th>{t('team.col.role')}</th><th>{t('team.col.status')}</th><th>{t('team.col.guide')}</th></tr></thead>
           <tbody>
             {(members.data ?? []).sort((a, b) => a.display_name.localeCompare(b.display_name)).map((m) => (

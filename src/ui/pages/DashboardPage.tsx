@@ -68,7 +68,7 @@ export function DashboardPage() {
       {reps.length > 0 && (
         <div className="card">
           <h2>{t('dash.byRep')}</h2>
-          <div className="scroll-x">
+          <div className="scroll-x" tabIndex={0}>
             <table className="sens">
               <thead><tr><th>{t('dash.rep')}</th><th>{t('dash.leads')}</th><th>{t('dash.open')}</th><th>{t('dash.quotedValue')}</th><th>{t('dash.winRate')}</th><th>{t('dash.followupsOverdue')}</th><th>{t('dash.tasksOverdue')}</th></tr></thead>
               <tbody>

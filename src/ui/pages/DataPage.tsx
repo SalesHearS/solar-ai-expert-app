@@ -38,7 +38,7 @@ export function DataPage() {
       <BackupCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t('data.col.sku')}</th><th>{t('data.col.category')}</th><th>{t('data.col.model')}</th><th>{t('data.col.datasheet')}</th><th>{t('data.col.status')}</th></tr></thead>
           <tbody>{(catalog.data ?? []).map((c) => <tr key={c.sku}><td>{c.sku}</td><td>{c.category}</td><td>{c.spec ? `${c.spec.brand} ${c.spec.model}` : '—'}</td><td>{c.spec ? `${c.spec.version}${c.spec.demo ? ' (DEMO)' : ''}` : '—'}</td><td>{t(c.approved ? 'approvals.status.approved' : 'data.draft')}</td></tr>)}</tbody>
         </table></div>

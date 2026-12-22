@@ -23,7 +23,7 @@ export function CsvImport(props: { label: string; fields: readonly string[]; onI
         <details open>
           <summary>{t('data.mapping')} ({rows.length - 1} rows)</summary>
           <p className="muted">{t('data.mappingHelp')}</p>
-          <div className="table-wrap"><table><tbody>
+          <div className="table-wrap" tabIndex={0}><table><tbody>
             {props.fields.map((f) => (
               <tr key={f}><th>{f}</th><td>
                 <select aria-label={f} value={mapping[f] ?? ''} onChange={(e) => setMapping({ ...mapping, [f]: e.target.value === '' ? null : Number(e.target.value) })}>

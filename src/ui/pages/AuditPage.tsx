@@ -20,7 +20,7 @@ export function AuditPage() {
         <h2>{t('outbox.title')}</h2>
         <p className="muted">{mode === 'demo' ? t('outbox.demoNote') : t('outbox.liveNote')}</p>
         <div className="actions"><button onClick={() => void deliver()}>{t('outbox.deliver')}</button>{res && <span className="muted" role="status">{res}</span>}</div>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0}>
           <table>
             <thead><tr><th>{t('outbox.time')}</th><th>{t('outbox.channel')}</th><th>{t('outbox.destination')}</th><th>{t('outbox.message')}</th><th>{t('outbox.status')}</th></tr></thead>
             <tbody>

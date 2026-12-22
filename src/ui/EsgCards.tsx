@@ -47,23 +47,25 @@ export function GridFactorCard() {
 
 /** Dashboard: clean-energy figures of the quoted and won projects (balanced option of each latest quote). */
 export function EsgPortfolioCard({ leads, quotes }: { leads: Lead[]; quotes: Map<string, QuoteHeader> }) {
-  const { service } = useApp();
+  const { service, mode } = useApp();
   const gf = useAsync(() => service.getGridFactor(), [service]);
   if (!gf.data) return null;
-  const withEsg = leads.flatMap((l) => { const q = quotes.get(l.id); return q?.latest_esg && !q.demo ? [{ ...q.latest_esg, won: l.status === 'won' }] : []; });
-  const quotedNoData = leads.filter((l) => { const q = quotes.get(l.id); return q && !q.latest_esg && !q.demo; }).length;
+  // Real app: DEMO quotes never count. DEMO mode: everything is synthetic, so show it.
+  const counts = (q: QuoteHeader) => mode === 'demo' || !q.demo;
+  const withEsg = leads.flatMap((l) => { const q = quotes.get(l.id); return q?.latest_esg && counts(q) ? [{ ...q.latest_esg, won: l.status === 'won' }] : []; });
+  const quotedNoData = leads.filter((l) => { const q = quotes.get(l.id); return q && !q.latest_esg && counts(q); }).length;
   const p = portfolioEsg(withEsg, gf.data.factor);
   const row = (k: string, x: typeof p.quoted) => <tr><td>{k}</td><td>{x.projects}</td><td>{n(x.kwp)}</td><td>{n(x.mwhPerYear)}</td><td>{n(x.tCo2PerYear)}</td></tr>;
   return (
     <div className="card" aria-label={t('esg.portfolio.title')}>
       <h2>{t('esg.portfolio.title')}</h2>
-      <div className="scroll-x">
+      <div className="scroll-x" tabIndex={0}>
         <table className="sens">
           <thead><tr><th /><th>{t('esg.portfolio.projects')}</th><th>kWp</th><th>{t('esg.portfolio.mwh')}</th><th>{t('esg.portfolio.co2')}</th></tr></thead>
           <tbody>{row(t('esg.portfolio.quoted'), p.quoted)}{row(t('esg.portfolio.won'), p.won)}</tbody>
         </table>
       </div>
-      <p className="muted">{t('esg.portfolio.note', { factor: n(gf.data.factor.tCo2PerMWh, 4), year: gf.data.factor.year })}{quotedNoData ? ` ${t('esg.portfolio.missing', { n: quotedNoData })}` : ''}</p>
+      <p className="muted">{mode === 'demo' ? `${t('esg.portfolio.demo')} ` : ''}{t('esg.portfolio.note', { factor: n(gf.data.factor.tCo2PerMWh, 4), year: gf.data.factor.year })}{quotedNoData ? ` ${t('esg.portfolio.missing', { n: quotedNoData })}` : ''}</p>
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function DocumentsCard({ leadId, onSynced }: { leadId: string; onSynced: 
       <button className="primary" disabled={busy} onClick={sync}>{busy ? t('app.loading') : t('docs.sync')}</button>
       {last && <p role="status">{t('docs.result', { uploaded: last.uploaded, already: last.alreadySynced, failed: last.failed, skipped: last.skipped })}</p>}
       {(recs.data ?? []).length > 0 && (
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t('docs.file')}</th><th>{t('docs.folder')}</th><th>{t('docs.status')}</th><th>{t('docs.when')}</th></tr></thead>
           <tbody>{(recs.data ?? []).map((r) => (
             <tr key={r.id}>

@@ -63,7 +63,7 @@ export function TeamCard({ refreshKey = 0 }: { refreshKey?: number }) {
       <p className="muted">{t('team.note')}</p>
       <ErrorBox error={err} />
       {msg && <p className="alert ok" role="status">{msg}</p>}
-      <div className="table-wrap"><table>
+      <div className="table-wrap" tabIndex={0}><table>
         <thead><tr><th>{t('dash.rep')}</th><th>{t('team.open')}</th><th>{t('team.overdueFu')}</th><th>{t('team.noNext')}</th><th>{t('team.stale')}</th><th>{t('team.overdueTasks')}</th>{canNudge && <th />}</tr></thead>
         <tbody>{(rows.data ?? []).map((r) => (
           <tr key={r.uid}>
