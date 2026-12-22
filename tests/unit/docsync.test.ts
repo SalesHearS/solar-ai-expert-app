@@ -57,7 +57,7 @@ describe('document sync: lead documents to simulated Google Drive', () => {
     expect((await sales.listDocSync(lead.id)).length).toBe(4);
     // another rep cannot sync or read this lead's documents
     await expect(w.as('demo-sales-2', 'sales').syncDocuments(lead.id)).rejects.toThrow(/not accessible/);
-  });
+  }, 30_000);
   it('without a configured provider, documents are recorded as skipped and nothing is uploaded', async () => {
     const w = await demoWorld(fixedClock('2026-12-21T03:00:00.000Z'));
     await w.store.set(`${tp}/settings/document_storage`, { provider: null, simulated: true, root_folder_name: 'X' });

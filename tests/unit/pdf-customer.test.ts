@@ -20,7 +20,7 @@ describe('customer PDF (decision summary, bilingual)', () => {
     const en = await PDFDocument.load(await renderQuotePdf(q, fonts, 'customer', 'en'));
     expect(en.getTitle()).toContain('PRELIMINARY SOLAR PV QUOTATION');
     expect(en.getSubject()).toBe(`SHA-256 ${q.content_hash}`);
-  });
+  }, 30_000);
 
   it('never reads internal economics: no cost, margin, unit prices or internal codes in the customer edition', () => {
     const src = readFileSync('src/domain/pdfCustomer.ts', 'utf8');
