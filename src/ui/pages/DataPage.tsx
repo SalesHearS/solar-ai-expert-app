@@ -10,6 +10,8 @@ import type { CatalogDoc } from '../../domain/server';
 import { tariffName, tariffPrices } from '../tariffLabels';
 import { FinanceSettingsCard } from '../FinanceSettingsCard';
 import { InstallPricesCard } from '../InstallPrices';
+import { GridFactorCard } from '../EsgCards';
+import { RetentionCard } from '../PrivacyCards';
 
 export function DataPage() {
   const { service, session } = useApp();
@@ -30,6 +32,8 @@ export function DataPage() {
       <StorageSettingsCard />
       <FinanceSettingsCard />
       <InstallPricesCard />
+      <GridFactorCard />
+      <RetentionCard />
       <section className="card">
         <h2>{t('data.catalog')}</h2>
         <div className="table-wrap"><table>

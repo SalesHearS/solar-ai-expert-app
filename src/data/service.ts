@@ -15,6 +15,8 @@ import { nextActions, STALE_DAYS, teamAttention, tomorrow, type NextAction, type
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { importFileSchema, leadFields, sizingNote } from '../domain/projectImport';
+import { QualityError, canRecordAction, canVerify, validateNewIssue, type CustomerFeedback, type QualityIssue, type QualityKind, type QualitySeverity } from '../domain/quality';
+import { DEFAULT_GRID_FACTOR, validGridFactor, type GridFactor } from '../domain/esg';
 import { installFileSchema, validTiers, type InstallPriceDoc, type InstallTier } from '../domain/installPrices';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
@@ -269,6 +271,59 @@ export class SalesService {
     await this.server.audit({ action: 'lead.update', entity: 'lead', entity_id: id, before, after: p });
   }
 
+  // ---------- personal data: access, erasure, retention (VN Law 91/2025/QH15, Decree 356/2025/NĐ-CP) ----------
+  /** Everything the app holds about one customer, for an access request. Manager or admin; the export is audited. */
+  async exportCustomerData(id: string): Promise<{ format: 'sae-customer-data-v1'; exported_at: string; exported_by: string; lead: Lead; activities: Activity[]; surveys: Survey[]; followups: Followup[]; quote_versions: QuoteVersion[] }> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only a manager or an admin can export a customer’s data.');
+    const lead = await this.requireLead(id);
+    const out = {
+      format: 'sae-customer-data-v1' as const, exported_at: this.clock(), exported_by: this.session.uid, lead,
+      activities: await this.listActivities(id), surveys: await this.store.list<Survey>(`${this.tp}/leads/${id}/surveys`),
+      followups: await this.listFollowups(id), quote_versions: await this.store.list<QuoteVersion>(`${this.tp}/quotes/${id}/versions`),
+    };
+    await this.server.audit({ action: 'privacy.export', entity: 'lead', entity_id: id });
+    return out;
+  }
+  /**
+   * Admin: remove a customer's personal data from the lead and its surveys (name, phone, email, address, contact,
+   * notes, site location). Issued quote versions and the append-only activity log are kept unchanged as business
+   * records with their own legal retention; the lead is marked erased so nobody re-uses it.
+   */
+  async eraseCustomerData(id: string, reason: string): Promise<void> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can erase a customer’s personal data.');
+    if (reason.trim().length < 5) throw new Error('Give the reason (e.g. the customer’s request and its date).');
+    const lead = await this.requireLead(id);
+    if (lead.erased) throw new Error('This customer’s personal data was already erased.');
+    if (lead.dispute_id) throw new Error('Close the open dispute on this lead first.');
+    const erased = { at: this.clock(), by: this.session.uid, reason: reason.trim() };
+    await this.store.update(`${this.tp}/leads/${id}`, {
+      customer_name: ERASED_NAME, phone: '', phone_normalized: '', email: '', email_normalized: '', address: '', address_normalized: '',
+      contact_person: '', notes: '', consent: lead.consent ? { ...lead.consent, withdrawn_at: erased.at } : null, erased, ...this.stamp(),
+    });
+    for (const sv of await this.store.list<Survey>(`${this.tp}/leads/${id}/surveys`)) {
+      await this.store.update(`${this.tp}/leads/${id}/surveys/${sv.id}`, { site: { ...sv.site, address: '', mapsUrl: '', lat: null, lon: null }, photos: [], goals: { ...sv.goals, notes: '' }, updated_at: this.clock() });
+    }
+    await this.server.audit({ action: 'privacy.erase', entity: 'lead', entity_id: id, after: { reason: erased.reason } });
+  }
+  async getPrivacySettings(): Promise<{ retention_months: number | null; set_by: string | null; set_at: string | null }> {
+    const d = await this.store.get<{ retention_months: number; set_by: string; set_at: string }>(`${this.tp}/settings/privacy`).catch(() => null);
+    return { retention_months: d?.retention_months ?? null, set_by: d?.set_by ?? null, set_at: d?.set_at ?? null };
+  }
+  async setRetentionMonths(months: number): Promise<void> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin sets the retention period.');
+    if (!(Number.isInteger(months) && months >= 6 && months <= 120)) throw new Error('Retention must be 6 to 120 months.');
+    const before = await this.store.get(`${this.tp}/settings/privacy`).catch(() => null);
+    const next = { retention_months: months, tenant_id: this.session.tenantId, set_by: this.session.uid, set_at: this.clock() };
+    await this.store.set(`${this.tp}/settings/privacy`, next);
+    await this.server.audit({ action: 'settings.privacy', entity: 'settings', entity_id: 'privacy', before, after: next });
+  }
+  /** Closed leads (lost/disqualified) untouched for longer than the retention period, not yet erased. */
+  async leadsPastRetention(): Promise<Lead[]> {
+    const { retention_months } = await this.getPrivacySettings();
+    if (!retention_months || !['manager', 'admin'].includes(this.session.role)) return [];
+    return (await this.listLeads()).filter((l) => !l.erased && ['lost', 'disqualified'].includes(l.status) && monthsBetween(l.updated_at, this.clock()) >= retention_months);
+  }
+
   async recordConsent(id: string, consent: Omit<Consent, 'recorded_at' | 'recorded_by'>): Promise<void> {
     const c: Consent = { ...consent, recorded_at: this.clock(), recorded_by: this.session.uid };
     await this.store.update(`${this.tp}/leads/${id}`, { consent: c, ...this.stamp() });
@@ -462,6 +517,21 @@ export class SalesService {
   async listQuoteVersions(leadId: string): Promise<QuoteVersion[]> {
     await this.requireLead(leadId);
     return (await this.store.list<QuoteVersion>(`${this.tp}/quotes/${leadId}/versions`)).sort((a, b) => b.snapshot.version - a.snapshot.version);
+  }
+  /** Grid emission factor used for avoided-CO2 figures: the admin's setting, else the official default. */
+  async getGridFactor(): Promise<{ factor: GridFactor; set: boolean; set_by: string | null; set_at: string | null }> {
+    const d = await this.store.get<GridFactor & { set_by?: string; set_at?: string }>(`${this.tp}/settings/esg`).catch(() => null);
+    if (!d || validGridFactor(d)) return { factor: DEFAULT_GRID_FACTOR, set: false, set_by: null, set_at: null };
+    return { factor: { tCo2PerMWh: d.tCo2PerMWh, year: d.year, source: d.source }, set: true, set_by: d.set_by ?? null, set_at: d.set_at ?? null };
+  }
+  async setGridFactor(f: GridFactor): Promise<void> {
+    if (this.session.role !== 'admin') throw new Error('Only an admin can change the emission factor.');
+    const err = validGridFactor(f);
+    if (err) throw new Error(err);
+    const before = await this.store.get(`${this.tp}/settings/esg`).catch(() => null);
+    const next = { tCo2PerMWh: f.tCo2PerMWh, year: f.year, source: f.source.trim(), tenant_id: this.session.tenantId, set_by: this.session.uid, set_at: this.clock() };
+    await this.store.set(`${this.tp}/settings/esg`, next);
+    await this.server.audit({ action: 'settings.esg', entity: 'settings', entity_id: 'esg', before, after: next });
   }
   async getCommercialPolicy(): Promise<CommercialPolicy | null> {
     return loadCommercialPolicy(this.store, this.session.tenantId);
@@ -821,6 +891,52 @@ export class SalesService {
     await this.server.audit({ action: 'tariff.review', entity: 'tariff', entity_id: id, after: { reviewedBy: next.tariff.reviewedBy } });
   }
 
+  // ---------- quality: issues, corrective action, customer feedback ----------
+  async listQualityIssues(): Promise<QualityIssue[]> { return (await this.store.list<QualityIssue>(`${this.tp}/quality_issues`)).sort((a, b) => b.created_at.localeCompare(a.created_at)); }
+  async raiseQualityIssue(p: { kind: QualityKind; severity: QualitySeverity; title: string; description: string; lead_id: string | null; owner_uid: string; due_local_date: string }): Promise<QualityIssue> {
+    const err = validateNewIssue(p);
+    if (err) throw new QualityError(err);
+    if (p.lead_id) await this.requireLead(p.lead_id);
+    const id = uuid();
+    const issue: QualityIssue = { id, ...this.meta(), kind: p.kind, severity: p.severity, title: p.title.trim(), description: p.description.trim(), lead_id: p.lead_id, owner_uid: p.owner_uid, due_local_date: p.due_local_date, status: 'open', root_cause: null, corrective_action: null, action_by: null, action_at: null, verification: null, history: [{ at: this.clock(), by: this.session.uid, action: 'raised', note: null }] };
+    await this.store.create(`${this.tp}/quality_issues/${id}`, issue);
+    if (p.lead_id && this.session.role !== 'cfo') await this.addActivity(p.lead_id, 'note', `Quality issue raised: ${issue.title}`, false);
+    await this.server.audit({ action: 'quality.raise', entity: 'quality_issue', entity_id: id, after: { kind: p.kind, severity: p.severity } });
+    return issue;
+  }
+  async recordQualityAction(id: string, rootCause: string, action: string): Promise<void> {
+    const i = await this.store.get<QualityIssue>(`${this.tp}/quality_issues/${id}`);
+    if (!i) throw new QualityError('Issue not found.');
+    const err = canRecordAction(i, this.session.uid, ['manager', 'admin'].includes(this.session.role));
+    if (err) throw new QualityError(err);
+    if (rootCause.trim().length < 5 || action.trim().length < 5) throw new QualityError('Write the root cause and the corrective action.');
+    await this.store.update(`${this.tp}/quality_issues/${id}`, { status: 'action', root_cause: rootCause.trim(), corrective_action: action.trim(), action_by: this.session.uid, action_at: this.clock(), history: [...i.history, { at: this.clock(), by: this.session.uid, action: 'action_recorded', note: null }], ...this.stamp() });
+    await this.server.audit({ action: 'quality.action', entity: 'quality_issue', entity_id: id });
+  }
+  /** Effective: the issue closes. Not effective: it goes back to open for a new root cause and action. */
+  async verifyQualityAction(id: string, effective: boolean, note: string): Promise<void> {
+    const i = await this.store.get<QualityIssue>(`${this.tp}/quality_issues/${id}`);
+    if (!i) throw new QualityError('Issue not found.');
+    const err = canVerify(i, this.session.uid, ['manager', 'admin'].includes(this.session.role));
+    if (err) throw new QualityError(err);
+    if (note.trim().length < 3) throw new QualityError('Say what you checked.');
+    const h = [...i.history, { at: this.clock(), by: this.session.uid, action: effective ? 'verified_effective' : 'verified_not_effective', note: note.trim() }];
+    const patch = effective
+      ? { status: 'closed', verification: { by: this.session.uid, at: this.clock(), effective: true, note: note.trim() }, history: h }
+      : { status: 'open', root_cause: null, corrective_action: null, action_by: null, action_at: null, history: h };
+    await this.store.update(`${this.tp}/quality_issues/${id}`, { ...patch, ...this.stamp() });
+    await this.server.audit({ action: 'quality.verify', entity: 'quality_issue', entity_id: id, after: { effective } });
+  }
+  async listFeedback(): Promise<CustomerFeedback[]> { return this.store.list<CustomerFeedback>(`${this.tp}/customer_feedback`); }
+  async addFeedback(leadId: string, stage: CustomerFeedback['stage'], score: number, comment: string): Promise<CustomerFeedback> {
+    await this.requireLead(leadId);
+    if (!(Number.isInteger(score) && score >= 1 && score <= 5)) throw new QualityError('Score must be 1 to 5.');
+    const f: CustomerFeedback = { id: uuid(), tenant_id: this.session.tenantId, lead_id: leadId, stage, score: score as CustomerFeedback['score'], comment: comment.trim(), created_at: this.clock(), created_by: this.session.uid };
+    await this.store.create(`${this.tp}/customer_feedback/${f.id}`, f);
+    if (this.session.role !== 'cfo') await this.addActivity(leadId, 'note', `Customer satisfaction ${score}/5${f.comment ? `: ${f.comment}` : ''}`, false);
+    return f;
+  }
+
   // ---------- installation price list ----------
   listInstallPrices(): Promise<InstallPriceDoc[]> { return this.store.list<InstallPriceDoc>(`${this.tp}/install_prices`); }
   /**
@@ -874,4 +990,10 @@ export class SalesService {
 /** Client-side preview of the three options (same engine as the server; nothing is issued or stored). */
 export async function previewOptions(service: SalesService, survey: Survey, finance?: FinanceAssumptions) {
   return prepareEngine(service.store, service.session.tenantId, survey, localDate(new Date()), finance ?? (await service.getFinance()).finance, DEFAULT_TEMPS, null);
+}
+
+export const ERASED_NAME = '[personal data erased]';
+function monthsBetween(fromIso: string, toIso: string): number {
+  const a = new Date(fromIso); const b = new Date(toIso);
+  return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth()) - (b.getUTCDate() < a.getUTCDate() ? 1 : 0);
 }

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { demoWorld } from './helpers';
+import { qualityKpis } from '../../src/domain/quality';
+
+describe('quality: issues, corrective action, verification, feedback', () => {
+  it('runs a complaint from report to verified close, four-eyes', async () => {
+    const { as } = await demoWorld();
+    const sales = as('demo-sales-1', 'sales');
+    const lead = await sales.createLead({ customer_name: 'Khách A', phone: '0901 111 222', address: 'Q1' }, { acknowledgedDuplicates: false, consent: null });
+    const i = await sales.raiseQualityIssue({ kind: 'complaint', severity: 'high', title: 'Sai biểu giá', description: 'Báo giá dùng nhầm biểu giá sinh hoạt', lead_id: lead.id, owner_uid: 'demo-manager', due_local_date: '2026-12-23' });
+    await expect(sales.recordQualityAction(i.id, 'root cause x', 'action x')).rejects.toThrow(/owner or a manager/);
+    const mgr = as('demo-manager', 'manager');
+    await mgr.recordQualityAction(i.id, 'Survey did not ask the building use', 'Survey now asks building use before tariff');
+    await expect(mgr.verifyQualityAction(i.id, true, 'checked 5 quotes')).rejects.toThrow(/Someone other/);
+    const csmo = as('demo-csmo', 'manager');
+    await csmo.verifyQualityAction(i.id, false, 'still wrong on 1 quote');
+    expect((await csmo.listQualityIssues())[0]!.status).toBe('open');
+    await mgr.recordQualityAction(i.id, 'Tariff list showed wholesale items', 'Wholesale tariffs hidden from survey');
+    await csmo.verifyQualityAction(i.id, true, 'next 5 quotes correct');
+    const done = (await csmo.listQualityIssues())[0]!;
+    expect(done.status).toBe('closed');
+    expect(done.history.map((h) => h.action)).toEqual(['raised', 'action_recorded', 'verified_not_effective', 'action_recorded', 'verified_effective']);
+    expect((await sales.listActivities(lead.id)).some((a) => /Quality issue raised/.test(a.summary))).toBe(true);
+  });
+  it('records customer satisfaction and computes KPIs', async () => {
+    const { as } = await demoWorld();
+    const sales = as('demo-sales-1', 'sales');
+    const lead = await sales.createLead({ customer_name: 'Khách B', phone: '0902 222 333', address: 'Q3' }, { acknowledgedDuplicates: false, consent: null });
+    await expect(sales.addFeedback(lead.id, 'quote', 6, '')).rejects.toThrow(/1 to 5/);
+    await sales.addFeedback(lead.id, 'quote', 5, 'rõ ràng');
+    await sales.addFeedback(lead.id, 'installation', 3, '');
+    const k = qualityKpis(await sales.listQualityIssues(), await sales.listFeedback(), '2026-12-22');
+    expect(k).toMatchObject({ feedbackCount: 2, avgScore: 4, satisfiedPct: 50, open: 0 });
+  });
+});

@@ -177,4 +177,22 @@ describe('Spark plan: the sales flow with no server', () => {
     expect(imp.created).toBe(1);
     expect((await team.sy!.svc.importProjects(file)).skipped).toBe(1);
   });
+
+  it('quality issues need a second manager to verify; feedback and privacy requests work through the rules', async () => {
+    const lead = await team.sy!.svc.createLead({ customer_name: 'Khách chất lượng', phone: '0903 333 444', address: 'Q5' }, { acknowledgedDuplicates: false, consent: null });
+    const i = await team.sy!.svc.raiseQualityIssue({ kind: 'complaint', severity: 'medium', title: 'Gọi lại trễ', description: 'Khách chờ 3 ngày chưa được gọi lại', lead_id: lead.id, owner_uid: team.csmo!.uid, due_local_date: '2026-12-29' });
+    await team.csmo!.svc.recordQualityAction(i.id, 'No reminder after quote', 'Auto call-back after each quote');
+    // the person who acted cannot close it, even writing directly
+    await expect(updateDoc(doc(team.csmo!.db, `tenants/${T}/quality_issues/${i.id}`), { status: 'closed', updated_by: team.csmo!.uid, updated_at: new Date().toISOString(), history: [...i.history, { at: 'x', by: 'x', action: 'x', note: null }, { at: 'y', by: 'y', action: 'y', note: null }] })).rejects.toThrow();
+    await team.admin!.svc.verifyQualityAction(i.id, true, 'checked next quotes');
+    expect((await team.sy!.svc.listQualityIssues()).find((x) => x.id === i.id)!.status).toBe('closed');
+    await team.sy!.svc.addFeedback(lead.id, 'quote', 4, 'ok');
+    expect((await team.cfo!.svc.listFeedback()).length).toBeGreaterThan(0);
+    const x = await team.csmo!.svc.exportCustomerData(lead.id);
+    expect(x.lead.phone).toBe('0903 333 444');
+    await team.admin!.svc.eraseCustomerData(lead.id, 'Customer asked on 22/12/2026');
+    expect((await team.sy!.svc.getLead(lead.id))!.phone).toBe('');
+    await team.admin!.svc.setGridFactor({ tCo2PerMWh: 0.6187, year: 2024, source: 'Công văn 11232/BNNMT-BĐKH' });
+    expect((await team.sy!.svc.getGridFactor()).set).toBe(true);
+  });
 });

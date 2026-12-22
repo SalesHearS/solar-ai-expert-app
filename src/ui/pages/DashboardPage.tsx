@@ -8,6 +8,7 @@ import { computeKpis, kpisByRep } from '../../domain/crm';
 import { seedSamplePipeline } from '../../data/demoSeed';
 import { MoveWorkCard } from '../MoveWorkCard';
 import { TeamCard } from '../WorkflowCards';
+import { EsgPortfolioCard } from '../EsgCards';
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 
@@ -61,6 +62,7 @@ export function DashboardPage() {
           </div>
         </>
       )}
+      {data.data && <EsgPortfolioCard leads={data.data.leads} quotes={data.data.quotes} />}
       {reps.length > 0 && (
         <div className="card">
           <h2>{t('dash.byRep')}</h2>

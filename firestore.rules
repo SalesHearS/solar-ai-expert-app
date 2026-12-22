@@ -275,6 +275,28 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Quality issues (complaints, nonconformities, improvements) with corrective action and four-eyes verification.
+      match /quality_issues/{issueId} {
+        allow read: if isMember(t);
+        allow create: if isMember(t) && stampedCreate(t) && request.resource.data.id == issueId
+          && request.resource.data.status == 'open' && request.resource.data.verification == null
+          && request.resource.data.kind in ['complaint', 'nonconformity', 'improvement'];
+        allow update: if isMember(t) && (isManager(t) || resource.data.owner_uid == uid())
+          && stampedUpdate() && unchanged(['kind'])
+          && request.resource.data.status in ['open', 'action', 'closed']
+          && (request.resource.data.status != 'closed' || (isManager(t) && request.resource.data.action_by != uid()))
+          && request.resource.data.history.size() > resource.data.history.size();
+        allow delete: if false;
+      }
+      // Customer satisfaction feedback: one immutable record per entry.
+      match /customer_feedback/{feedbackId} {
+        allow read: if isMember(t);
+        allow create: if leadAccess(t, request.resource.data.lead_id) && request.resource.data.tenant_id == t
+          && request.resource.data.created_by == uid() && request.resource.data.id == feedbackId
+          && request.resource.data.score is int && request.resource.data.score >= 1 && request.resource.data.score <= 5;
+        allow update, delete: if false;
+      }
+
       // Installation price list: every member reads (quote options); the CFO or an admin writes, never deletes.
       match /install_prices/{lineId} {
         allow read: if isMember(t);

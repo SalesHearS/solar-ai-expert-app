@@ -11,6 +11,8 @@ import { tariffName } from '../tariffLabels';
 import type { TariffDoc } from '../../domain/server';
 import { FollowupPanel } from '../FollowupPanel';
 import { InstallChoicePanel, InstallEstimateList } from '../InstallPrices';
+import { Co2Line } from '../EsgCards';
+import type { GridFactor } from '../../domain/esg';
 import type { InstallChoice, InstallPriceDoc } from '../../domain/installPrices';
 import { QuoteVersions } from '../QuoteVersions';
 import { CashflowChart, MonthlyBars, RoofLayoutSvg, SocChart } from '../charts';
@@ -50,6 +52,7 @@ export function SurveyWizard() {
   const catalog = useAsync(() => service.listCatalog(), [service]);
   const tariffs = useAsync(() => service.listTariffs(), [service]);
   const installs = useAsync(() => service.listInstallPrices().catch(() => []), [service]);
+  const grid = useAsync(() => service.getGridFactor().catch(() => null), [service]);
   const [edited, setS] = useState<Survey | null>(null);
   const [newId] = useState(() => uuid());
   const [createdAt] = useState(() => new Date().toISOString());
@@ -226,7 +229,7 @@ export function SurveyWizard() {
         </details>
           <InstallChoicePanel s={s} update={update} lines={installs.data ?? []} />
           <button className={ctx ? '' : 'primary'} disabled={busy} onClick={() => void runOptions()}>{t(ctx ? 'survey.options.rerun' : 'survey.options.run')}</button>
-          {ctx && <OptionsView ctx={ctx} installs={installs.data ?? []} install={s.install} />}
+          {ctx && <OptionsView ctx={ctx} installs={installs.data ?? []} install={s.install} gridFactor={grid.data?.factor} />}
         </section>
       )}
 
@@ -321,7 +324,7 @@ function BillsStep({ s, update, tariffs, docs, confirmer, ocr, leadId }: { s: Su
   );
 }
 
-function OptionsView({ ctx, installs, install }: { ctx: EngineContext; installs: InstallPriceDoc[]; install: InstallChoice | null | undefined }) {
+function OptionsView({ ctx, installs, install, gridFactor }: { ctx: EngineContext; installs: InstallPriceDoc[]; install: InstallChoice | null | undefined; gridFactor: GridFactor | undefined }) {
   const out = ctx.out;
   return (
     <>
@@ -347,6 +350,7 @@ function OptionsView({ ctx, installs, install }: { ctx: EngineContext; installs:
                   {c.annualCurtailedKwh > 0 && <><dt>{t('survey.options.curtailed')}</dt><dd>{num(Math.round(c.annualCurtailedKwh))} {t('survey.options.kwhPerYear')}</dd></>}
                   {c.bessDispatch && <><dt>{t('survey.options.batterySavings')}</dt><dd>{vnd(c.bessDispatch.year1SavingsVnd)} <span className="badge warn">{stateLabel(c.bessDispatch.state)}</span></dd></>}
                   <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? '—' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{stateLabel(c.selfUseState)}</span>}</dd>
+                  <Co2Line annualSelfKwh={c.annualSelfKwh} factor={gridFactor} years={ctx.input.finance.years} degradation={ctx.input.finance.pvDegradationPctPerYear} />
                   <dt>{t('survey.options.capex')}</dt><dd>{vnd(c.capex.totalVnd)}</dd>
                   <dt>{t('survey.options.year1')}</dt><dd>{vnd(c.year1SavingsVnd)}</dd>
                   <dt>NPV</dt><dd>{vnd(c.finance.npvVnd)}</dd>

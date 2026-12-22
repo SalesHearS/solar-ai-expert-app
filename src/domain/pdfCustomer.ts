@@ -25,6 +25,7 @@ interface Strings {
   priceTitle: string; beforeVat: string; vat: string; total: string; included: string;
   layoutCaption: (label: string, n: number, l: string, w: string) => string; months: string[]; monthsCaption: (peak: string) => string;
   energyLine: (y: string, self: string, ratio: string, exp: string) => string; unverified: string;
+  co2Line: (perYear: string, total: string, years: number, factor: string, year: number) => string;
   cumTitle: string; cumYear: (y: number) => string; npv: (years: number) => string;
   roofTitle: string; roofCols: string[]; measured: Record<string, string>;
   assumptionsTitle: string; assumptionsNote: string; missingTitle: string; risksTitle: string; risks: string[];
@@ -57,6 +58,7 @@ const VI: Strings = {
   months: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12'],
   monthsCaption: (peak) => `Sản lượng điện mặt trời theo tháng (cam) so với điện tiêu thụ (xám); cao nhất ${peak}.`,
   energyLine: (y, self, ratio, exp) => `Sản lượng ước tính ${y}/năm; dùng tại chỗ ${self} (${ratio}); phát lên lưới ${exp} (không tính tiền bán điện).`,
+  co2Line: (py, tot, yrs, fac, yr) => `Giảm phát thải ước tính: khoảng ${py} tấn CO2/năm, ${tot} tấn trong ${yrs} năm (điện dùng tại chỗ × hệ số phát thải lưới điện Việt Nam năm ${yr}: ${fac} tCO2/MWh, Bộ Nông nghiệp và Môi trường công bố). Là số ước tính, không phải tín chỉ carbon.`,
   unverified: 'Tỉ lệ tự dùng là kịch bản ước tính vì chưa có số liệu đo theo giờ.',
   cumTitle: 'Tiền điện tiết kiệm cộng dồn (đã trừ vốn đầu tư)', cumYear: (y) => `Năm ${y}`, npv: (n) => `Giá trị hiện tại ròng sau ${n} năm (NPV)`,
   roofTitle: 'Thông tin mái đã khảo sát', roofCols: ['Mái', 'Kích thước', 'Nghiêng', 'Hướng', 'Che bóng', 'Cách đo'],
@@ -93,6 +95,7 @@ const EN: Strings = {
   months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   monthsCaption: (peak) => `Monthly solar production (orange) vs consumption (grey); peak ${peak}.`,
   energyLine: (y, self, ratio, exp) => `Estimated yield ${y}/yr; used on site ${self} (${ratio}); exported ${exp} (no export revenue counted).`,
+  co2Line: (py, tot, yrs, fac, yr) => `Estimated emissions avoided: about ${py} t CO2 per year, ${tot} t over ${yrs} years (on-site use × Vietnam grid emission factor ${yr}: ${fac} tCO2/MWh, published by the Ministry of Agriculture and Environment). An estimate, not a carbon credit.`,
   unverified: 'Self-use is an estimate because no hourly measurements were provided.',
   cumTitle: 'Cumulative bill savings after the investment', cumYear: (y) => `Year ${y}`, npv: (n) => `Net present value over ${n} years`,
   roofTitle: 'Surveyed roof', roofCols: ['Roof', 'Size', 'Tilt', 'Azimuth', 'Shading', 'Measured by'],
@@ -228,6 +231,8 @@ export async function renderCustomerPdf(q: QuoteVersion, fonts: PdfFonts, locale
     }
     w.monthlyBars(d.energy.monthlyPvKwh, s.billing.monthlyKwh, { months: L.months, caption: (peak) => L.monthsCaption(f.kwh(peak)) });
     w.text(L.energyLine(f.kwh(d.energy.annualPvKwh), f.kwh(d.energy.annualSelfKwh), f.pct(d.energy.selfConsumptionRatio), f.kwh(d.energy.annualExportKwh)), { size: 8.5 });
+    const co2 = s.esg?.perTier.find((x) => x.tier === o.tier)?.co2;
+    if (co2 && s.esg) w.text(L.co2Line(f.dec(co2.tPerYear, 1), f.dec(co2.tOverYears, 0), co2.years, f.dec(s.esg.gridFactor.tCo2PerMWh, 4), s.esg.gridFactor.year), { size: 8.5 });
     if (d.energy.selfUseState !== 'VERIFIED') w.text(L.unverified, { size: 7.5, color: [0.45, 0.47, 0.5] });
     w.gap(3);
     w.text(L.cumTitle, { bold: true, size: 9.5 });

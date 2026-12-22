@@ -20,6 +20,7 @@ import { DisputesPage } from './pages/DisputesPage';
 import { DataPage } from './pages/DataPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
+import { QualityPage } from './pages/QualityPage';
 import { TeamPage } from './pages/TeamPage';
 import { AutoReminders } from './AutoReminders';
 import { NAV_PATH, ROLE_NAV } from './roleNav';
@@ -131,6 +132,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="/data" element={<DataPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/audit" element={<AuditPage />} />
+            <Route path="/quality" element={<QualityPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="*" element={<Navigate to={NAV_PATH[ROLE_NAV[r].home]} replace />} />
           </Routes>

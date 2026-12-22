@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { tx } from '../../i18n/stored';
+import { LeadPrivacyCard } from '../PrivacyCards';
+import { LeadQualityCard } from './QualityPage';
 import { Link, useParams } from 'react-router-dom';
 import { t } from '../../i18n';
 import { useApp } from '../AppContext';
@@ -143,6 +145,8 @@ export function LeadDetailPage() {
           <button disabled={task.title.trim().length < 3 || !task.due} onClick={() => run(async () => { await service.createTask({ title: task.title, assignee_uid: task.assignee || session.uid, due_local_date: task.due, priority: 'normal', lead_id: l.id, checklist: [] }); setTask({ title: '', assignee: '', due: '' }); })}>{t('tasks.new')}</button>
         </div>
       </div>
+      <LeadQualityCard leadId={l.id} onDone={reloadAll} />
+      <LeadPrivacyCard lead={l} onDone={reloadAll} />
       </details>
     </>
   );

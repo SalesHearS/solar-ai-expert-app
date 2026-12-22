@@ -9,6 +9,7 @@ import type { VerificationState, EngineIssue } from '../engine/issues';
 import { ENGINE_VERSION } from '../engine/version';
 import { addDays, localDate } from '../engine/time';
 import { canonicalJson, deepFreeze, sha256Hex } from './canonical';
+import { co2Avoided, type Co2Figures, type GridFactor } from './esg';
 
 export const DISCLAIMER =
   'This is a preliminary advisory design and quotation based on information available at the issue date. It does not replace on-site verification, structural assessment, detailed electrical engineering, fire safety review or approval for grid interconnection. Prices and projected energy output may change following verification of equipment, site conditions and commercial terms.';
@@ -68,7 +69,11 @@ export interface QuoteSnapshot {
   missing_data: string[];
   source_manifest: SourceManifestEntry[];
   disclaimer: string;
+  /** Avoided CO2 per option (optional; versions issued before ESG figures have none). */
+  esg?: QuoteEsg;
 }
+
+export interface QuoteEsg { gridFactor: GridFactor; years: number; perTier: Array<{ tier: Option['tier']; co2: Co2Figures | null }> }
 
 export interface QuoteVersion { snapshot: QuoteSnapshot; content_hash: string; hash_algorithm: 'SHA-256'; canonicalization: string }
 
@@ -131,6 +136,8 @@ export interface IssueQuoteParams {
   /** Server/production refuses DEMO inputs; DEMO mode allows them with a DEMO watermark. */
   allowDemo: boolean;
   requiresApproval: boolean;
+  /** When given, avoided CO2 per option is frozen into the snapshot. */
+  esg?: { gridFactor: GridFactor; years: number; degradationPctPerYear: number };
 }
 
 export function reportId(issuedAt: string, quoteId: string, version: number): string {
@@ -165,6 +172,10 @@ export async function issueQuote(p: IssueQuoteParams): Promise<QuoteVersion> {
     source_manifest: p.sourceManifest.map((s) => ({ ...s })),
     disclaimer: DISCLAIMER,
   };
+  if (p.esg) {
+    const e = p.esg;
+    snapshot.esg = { gridFactor: { ...e.gridFactor }, years: e.years, perTier: snapshot.options.map((o) => ({ tier: o.tier, co2: o.design ? co2Avoided(o.design.energy.annualSelfKwh, e.gridFactor, e.years, e.degradationPctPerYear) : null })) };
+  }
   const content_hash = await sha256Hex(canonicalJson(snapshot));
   return deepFreeze({ snapshot, content_hash, hash_algorithm: 'SHA-256', canonicalization: CANONICALIZATION });
 }

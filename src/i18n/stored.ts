@@ -165,6 +165,8 @@ const RULES: readonly Rule[] = [
   // ── Activity log lines and follow-up notes
   [/^Lead created$/, () => 'Tạo khách hàng'],
   [/^Imported from (.+)$/, (m) => `Nhập từ ${m[1]}`],
+  [/^Quality issue raised: (.+)$/, (m) => `Đã ghi nhận vấn đề chất lượng: ${m[1]}`],
+  [/^Customer satisfaction (\d)\/5(?:: (.+))?$/, (m) => `Mức hài lòng của khách ${m[1]}/5${m[2] ? `: ${m[2]}` : ''}`],
   [/^Survey updated$/, () => 'Cập nhật khảo sát'],
   [/^Status (\w+) → (\w+)(?:: (.+))?$/, (m) => `Trạng thái ${status(m[1])} → ${status(m[2])}${m[3] ? `: ${m[3]}` : ''}`],
   [/^Quote (\S+) issued \(SHA-256 (.+)\)$/, (m) => `Phát hành báo giá ${m[1]} (SHA-256 ${m[2]})`],

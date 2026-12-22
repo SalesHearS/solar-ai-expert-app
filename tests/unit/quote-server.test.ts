@@ -36,6 +36,11 @@ describe('quote issuance (server logic)', () => {
     expect(await verifyQuote(q)).toBe(true);
     expect(await verifyQuote({ ...q, snapshot: { ...q.snapshot, customer: { ...q.snapshot.customer, name: 'Tampered' } } })).toBe(false);
     expect((await sales.getLead(lead.id))!.status).toBe('quoted');
+    // ESG: avoided CO2 per option is frozen into the snapshot with the factor used
+    expect(s.esg!.gridFactor.tCo2PerMWh).toBe(0.6187);
+    const bal = s.options.find((o) => o.tier === 'balanced')!.design!;
+    const co2 = s.esg!.perTier.find((x) => x.tier === 'balanced')!.co2!;
+    expect(co2.tPerYear).toBeCloseTo(Math.round(bal.energy.annualSelfKwh * 0.6187 / 100) / 10, 5);
   });
 
   it('a pricebook change after issue does not alter the issued snapshot; a revision is a new version', async () => {

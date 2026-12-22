@@ -28,6 +28,8 @@ export interface Consent {
   method: 'verbal_recorded' | 'written' | 'electronic';
   recorded_at: string;
   recorded_by: string;
+  /** Set when the customer withdrew consent / had their data erased. */
+  withdrawn_at?: string | null;
 }
 
 export interface Lead extends RecordMeta {
@@ -53,6 +55,8 @@ export interface Lead extends RecordMeta {
   status_history?: Array<{ status: LeadStatus; at: string; by: string }>;
   /** Set while a dispute case is open: status and ownership are frozen. */
   dispute_id?: string | null;
+  /** Personal data removed on the customer's request or at the end of the retention period (privacy law). */
+  erased?: { at: string; by: string; reason: string } | null;
 }
 
 export type ActivityKind = 'created' | 'status_changed' | 'note' | 'call' | 'visit' | 'meeting' | 'message' | 'file' | 'survey_saved' | 'quote_issued' | 'followup_done' | 'task' | 'assignment';

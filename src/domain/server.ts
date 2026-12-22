@@ -6,6 +6,7 @@ import type { DocStore } from '../data/store';
 import { AlreadyExistsError } from '../data/store';
 import type { BessSpec, EquipmentSpec, InverterSpec, ModuleSpec } from '../engine/equipment';
 import type { Pricebook } from '../engine/pricebook';
+import { DEFAULT_GRID_FACTOR, validGridFactor, type GridFactor } from './esg';
 import type { Tariff } from '../engine/tariff';
 import { generateOptions, type FinanceAssumptions } from '../engine/candidates';
 import { localDate } from '../engine/time';
@@ -43,7 +44,9 @@ export interface QuoteHeader { id: string; tenant_id: string; lead_id: string; o
   /** Balanced-option total (incl. VAT) of the latest version, for pipeline value; null if that option had no design. */
   latest_value_vnd?: number | null;
   latest_status?: 'pending_approval' | 'approved' | 'not_required';
-  version_count?: number }
+  version_count?: number;
+  /** Balanced option's size and energy of the latest version, for portfolio ESG figures (versions issued since ESG). */
+  latest_esg?: { dcKwp: number; annualPvKwh: number; annualSelfKwh: number } | null }
 
 export async function writeAudit(store: DocStore, e: Parameters<typeof auditEvent>[0]): Promise<void> {
   await store.create(`${tenantPath(e.tenant_id)}/audit_events/${e.id}`, auditEvent(e));
@@ -83,6 +86,12 @@ export interface IssueRequest { tenantId: string; leadId: string; actor: Actor; 
   /** Spark (no server): the CFO policy may auto-approve only undiscounted quotes; every discount goes to the CFO. */
   discountsNeedCfo?: boolean }
 
+/** Grid emission factor set by an admin (settings/esg), else the official default. */
+export async function loadGridFactor(store: DocStore, tenantId: string): Promise<GridFactor> {
+  const f = await store.get<GridFactor & { set_by?: string }>(`${tenantPath(tenantId)}/settings/esg`).catch(() => null);
+  return f && validGridFactor(f) === null ? { tCo2PerMWh: f.tCo2PerMWh, year: f.year, source: f.source } : DEFAULT_GRID_FACTOR;
+}
+
 export async function loadCommercialPolicy(store: DocStore, tenantId: string): Promise<CommercialPolicy | null> {
   const p = await store.get<CommercialPolicy>(`${tenantPath(tenantId)}/settings/commercial_policy`).catch(() => null);
   return p && validatePolicy(p).length === 0 ? p : null;
@@ -114,6 +123,7 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
     if (tooBig.length) throw new QuoteBlockedError([`Discount is more than 50% of the ${tooBig.map((f) => f!.tier).join(', ')} option.`]);
   }
   const policy = await loadCommercialPolicy(store, r.tenantId);
+  const gridFactor = await loadGridFactor(store, r.tenantId);
   const { pricebook, tariffDoc, specs, input, assumptions, out } = ctx;
   const manifest: SourceManifestEntry[] = [
     ...survey.roofPlanes.map((p) => ({ item: `Roof plane "${p.label}" dimensions`, source: p.measurementSource, version: null, state: (p.measurementSource === 'demo_fixture' ? 'DEMO' : ['tape_measured', 'laser_measured', 'drawing'].includes(p.measurementSource) ? 'VERIFIED' : 'UNVERIFIED') as SourceManifestEntry['state'] })),
@@ -133,8 +143,9 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
       customer: { name: lead.customer_name, address: lead.address }, site: { address: survey.site.address, lat: survey.site.lat, lon: survey.site.lon, mapsUrl: survey.site.mapsUrl || null, buildingType: survey.site.buildingType },
       roofPlanes: survey.roofPlanes, billing: { billsCount: input.load.billsCount, monthlyKwh: input.load.monthlyKwh, tariffId: tariffDoc.tariff.id, tariffVersion: tariffDoc.tariff.version, hasIntervalData: input.load.hourlyKwh !== null },
       pricebook: { id: pricebook?.id ?? 'none', version: pricebook?.version ?? 'none', demo: pricebook?.demo ?? false }, tariff: { id: tariffDoc.tariff.id, version: tariffDoc.tariff.version, demo: tariffDoc.tariff.demo },
-      assumptions, sourceManifest: manifest, consentGiven: !!lead.consent?.given, allowDemo: r.allowDemo,
+      assumptions, sourceManifest: manifest, consentGiven: !!lead.consent?.given && !lead.consent.withdrawn_at && !lead.erased, allowDemo: r.allowDemo,
       requiresApproval: true,
+      esg: { gridFactor, years: r.finance.years, degradationPctPerYear: r.finance.pvDegradationPctPerYear },
     });
     try {
       await store.create(`${headerPath}/versions/${qv.snapshot.version}`, qv);
@@ -143,7 +154,7 @@ export async function serverIssueQuote(store: DocStore, r: IssueRequest): Promis
       throw e;
     }
     const balanced = qv.snapshot.options.find((o) => o.tier === 'balanced')?.design ?? null;
-    const header: QuoteHeader = { id: r.leadId, tenant_id: r.tenantId, lead_id: r.leadId, owner_uid: lead.owner_uid, assignee_uids: lead.assignee_uids, latest_version: qv.snapshot.version, latest_hash: qv.content_hash, latest_report_id: qv.snapshot.report_id, demo: qv.snapshot.demo, updated_at: r.now, latest_value_vnd: balanced ? balanced.capex.totalVnd : null, latest_status: qv.snapshot.approval_status, version_count: existing.length + 1 };
+    const header: QuoteHeader = { id: r.leadId, tenant_id: r.tenantId, lead_id: r.leadId, owner_uid: lead.owner_uid, assignee_uids: lead.assignee_uids, latest_version: qv.snapshot.version, latest_hash: qv.content_hash, latest_report_id: qv.snapshot.report_id, demo: qv.snapshot.demo, updated_at: r.now, latest_value_vnd: balanced ? balanced.capex.totalVnd : null, latest_status: qv.snapshot.approval_status, version_count: existing.length + 1, latest_esg: balanced ? { dcKwp: balanced.dcKwp, annualPvKwh: balanced.energy.annualPvKwh, annualSelfKwh: balanced.energy.annualSelfKwh } : null };
     const prevHeader = await store.get<QuoteHeader>(headerPath);
     if (!prevHeader || prevHeader.latest_version < header.latest_version) await store.set(headerPath, header);
     await writeAudit(store, { id: uuid(), tenant_id: r.tenantId, at: r.now, actor_uid: r.actor.uid, action: 'quote.issue', entity: 'quote_version', entity_id: `${r.leadId}/v${qv.snapshot.version}`, after: { report_id: qv.snapshot.report_id, hash: qv.content_hash, pricebook: qv.snapshot.pricebook, engine: qv.snapshot.engine_version }, request_id: uuid() });
