@@ -56,3 +56,14 @@ describe('suppliers and management review', () => {
     await expect(as('demo-sales-1', 'sales').recordManagementReview({ held_on: '2026-12-22', attendees: 'x y z', conclusions: 'long enough text', actions: [] })).rejects.toThrow(/Only managers/);
   });
 });
+
+describe('training record', () => {
+  it('a manager records who was trained and the result; sales cannot', async () => {
+    const { as } = await demoWorld();
+    await expect(as('demo-sales-1', 'sales').recordTraining({ member_uid: 'demo-sales-1', topic: 'Survey', trainer: 'Me', held_on: '2026-12-22', result: 'competent', note: '' })).rejects.toThrow(/manager or an admin/);
+    const mgr = as('demo-manager', 'manager');
+    await mgr.recordTraining({ member_uid: 'demo-sales-1', topic: 'Site survey and quick bills', trainer: 'CSMO', held_on: '2026-12-27', result: 'needs_practice', note: 'GPS step slow' });
+    const list = await mgr.listTrainingSessions();
+    expect(list[0]).toMatchObject({ member_uid: 'demo-sales-1', result: 'needs_practice' });
+  });
+});

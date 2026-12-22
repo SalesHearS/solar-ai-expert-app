@@ -304,6 +304,13 @@ service cloud.firestore {
           && request.resource.data.tenant_id == t && request.resource.data.acknowledged_at is string;
         allow delete: if false;
       }
+      // Training sessions recorded by a manager/admin (who was trained on what, result). Immutable.
+      match /training_sessions/{sessionId} {
+        allow read: if isMember(t);
+        allow create: if isManager(t) && request.resource.data.tenant_id == t && request.resource.data.created_by == uid()
+          && request.resource.data.id == sessionId && request.resource.data.result in ['competent', 'needs_practice'];
+        allow update, delete: if false;
+      }
       // Quality issues (complaints, nonconformities, improvements) with corrective action and four-eyes verification.
       match /quality_issues/{issueId} {
         allow read: if isMember(t);

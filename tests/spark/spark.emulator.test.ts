@@ -194,5 +194,14 @@ describe('Spark plan: the sales flow with no server', () => {
     expect((await team.sy!.svc.getLead(lead.id))!.phone).toBe('');
     await team.admin!.svc.setGridFactor({ tCo2PerMWh: 0.6187, year: 2024, source: 'Công văn 11232/BNNMT-BĐKH' });
     expect((await team.sy!.svc.getGridFactor()).set).toBe(true);
+    await team.csmo!.svc.recordTraining({ member_uid: team.sy!.uid, topic: 'Site survey', trainer: 'CSMO', held_on: '2026-12-27', result: 'competent', note: '' });
+    await expect(team.sy!.svc.recordTraining({ member_uid: team.sy!.uid, topic: 'Self', trainer: 'me', held_on: '2026-12-27', result: 'competent', note: '' })).rejects.toThrow();
+    await team.cfo!.svc.saveSupplierEvaluation({ id: null, name: 'Khung Thép A', category: 'installation', scope: 'khung', status: 'conditional', scores: { quality: 4, delivery: 3, price: 4, documents: 3 }, note: '', next_review_local_date: '2027-06-01' });
+    const r = await team.csmo!.svc.recordManagementReview({ held_on: '2026-12-22', attendees: 'Owner, CFO, CSMO', conclusions: 'First review before go-live.', actions: [{ title: 'Confirm tariffs', owner_uid: team.cfo!.uid, due_local_date: '2026-12-26' }] });
+    expect(r.action_issue_ids).toHaveLength(1);
+    await team.sy!.svc.acknowledgeGuide('2026-12-22');
+    expect((await team.admin!.svc.listTrainingRecords()).some((x) => x.uid === team.sy!.uid)).toBe(true);
+    expect((await team.admin!.svc.exportAll()).collections.quality_issues!.length).toBeGreaterThan(0);
+    expect((await team.admin!.svc.setupChecklist()).length).toBe(12);
   });
 });

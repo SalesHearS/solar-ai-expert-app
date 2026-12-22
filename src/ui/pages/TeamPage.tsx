@@ -5,6 +5,7 @@ import { useAsync } from '../useAsync';
 import { ErrorBox, Select, TextInput } from '../components';
 import { fmtDateTime } from '../format';
 import { ROLES, type Role } from '../../domain/types';
+import { TrainingCard } from '../TrainingCard';
 
 /** Team: members and invitations. Admins invite Google accounts with a role, change roles and deactivate people. */
 export function TeamPage() {
@@ -68,6 +69,7 @@ export function TeamPage() {
           </tbody>
         </table></div>
       </section>
+      <TrainingCard />
     </>
   );
 }

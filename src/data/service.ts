@@ -924,6 +924,17 @@ export class SalesService {
     return this.store.list(`${this.tp}/training_records`);
   }
 
+  async listTrainingSessions(): Promise<TrainingSession[]> { return (await this.store.list<TrainingSession>(`${this.tp}/training_sessions`)).sort((a, b) => b.held_on.localeCompare(a.held_on)); }
+  /** Manager/admin records that a member was trained on a topic, by whom, and the result (ISO 9001 7.2 evidence). */
+  async recordTraining(p: { member_uid: string; topic: string; trainer: string; held_on: string; result: TrainingSession['result']; note: string }): Promise<TrainingSession> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only a manager or an admin records training.');
+    if (p.topic.trim().length < 3 || p.trainer.trim().length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(p.held_on)) throw new Error('Give the topic, the trainer and the date.');
+    const r: TrainingSession = { id: uuid(), tenant_id: this.session.tenantId, member_uid: p.member_uid, topic: p.topic.trim(), trainer: p.trainer.trim(), held_on: p.held_on, result: p.result, note: p.note.trim(), created_at: this.clock(), created_by: this.session.uid };
+    await this.store.create(`${this.tp}/training_sessions/${r.id}`, r);
+    await this.server.audit({ action: 'training.record', entity: 'member', entity_id: p.member_uid, after: { topic: r.topic, result: r.result } });
+    return r;
+  }
+
   /** Admin/manager setup checklist: what still stands between the app and real quoting, with where to fix it. */
   async setupChecklist(): Promise<Array<{ key: string; done: boolean; count: number | null; path: string }>> {
     const [tariffs, installs, pbs, catalog, finance, policy, privacy, members, training, invites, issues] = await Promise.all([
@@ -1119,3 +1130,5 @@ function monthsBetween(fromIso: string, toIso: string): number {
   const a = new Date(fromIso); const b = new Date(toIso);
   return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth()) - (b.getUTCDate() < a.getUTCDate() ? 1 : 0);
 }
+
+export interface TrainingSession { id: string; tenant_id: string; member_uid: string; topic: string; trainer: string; held_on: string; result: 'competent' | 'needs_practice'; note: string; created_at: string; created_by: string }

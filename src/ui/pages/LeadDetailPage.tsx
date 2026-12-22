@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { tx } from '../../i18n/stored';
 import { LeadPrivacyCard } from '../PrivacyCards';
+import { RiskCard } from '../RiskCard';
 import { LeadQualityCard } from './QualityPage';
 import { Link, useParams } from 'react-router-dom';
 import { t } from '../../i18n';
@@ -73,6 +74,7 @@ export function LeadDetailPage() {
           )}
         </section>
       )}
+      <RiskCard leadId={l.id} consentGiven={!!l.consent?.given && !l.consent.withdrawn_at} />
       <div className="card">
         <dl className="kv">
           <dt>{t('leads.phone')}</dt><dd>{l.phone || '—'}</dd>
