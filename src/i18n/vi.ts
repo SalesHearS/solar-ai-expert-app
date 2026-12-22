@@ -483,4 +483,9 @@ export const vi: Record<MessageKey, string> = {
   'team.nothing': '{name} không có khách nào cần cập nhật.',
   'today.calledBook3': 'Đã gọi, hẹn lại sau 3 ngày',
   'today.calledNote': 'Đã gọi (ghi từ Việc hôm nay)',
+  'import.title': 'Nhập dự án từ file (chỉ trên máy này)',
+  'import.note': 'Nạp file sizing dự án (.json, định dạng sae-project-import-v1) vào riêng trình duyệt này. Không có gì được tải lên mạng. Mỗi dự án thành một khách hàng, kèm ghi chú sizing và danh sách dữ liệu còn thiếu trước khi báo giá. Nạp lại cùng file sẽ bỏ qua dự án đã có.',
+  'import.choose': 'Chọn file .json',
+  'import.done': 'Đã nhập {created} dự án; {skipped} dự án đã có từ trước.',
+  'import.badFile': 'Không đọc được file JSON này.',
 };

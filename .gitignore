@@ -20,3 +20,4 @@ service-account*.json
 .drill/
 screenshots/
 screenshots-log/
+/tests/unit/zz-*

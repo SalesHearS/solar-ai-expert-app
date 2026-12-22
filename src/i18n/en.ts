@@ -481,5 +481,10 @@ export const en = {
   'team.nothing': '{name} has nothing to update.',
   'today.calledBook3': 'Called: book next in 3 days',
   'today.calledNote': 'Called (logged from To do today)',
+  'import.title': 'Import projects from a file (this device only)',
+  'import.note': 'Loads your project sizing file (.json, format sae-project-import-v1) into this browser only. Nothing is uploaded. Each project becomes a customer with a sizing note and a list of what is still missing before a quote. Loading the same file again skips projects already loaded.',
+  'import.choose': 'Choose the .json file',
+  'import.done': 'Imported {created} project(s); {skipped} already loaded.',
+  'import.badFile': 'The file could not be read as JSON.',
 } as const;
 export type MessageKey = keyof typeof en;

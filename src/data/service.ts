@@ -14,6 +14,7 @@ import { bucketByDue, openTask } from '../domain/crm';
 import { nextActions, STALE_DAYS, teamAttention, tomorrow, type NextAction, type RepAttention } from '../domain/actions';
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
+import { importFileSchema, leadFields, sizingNote } from '../domain/projectImport';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
 import { taskTransition } from '../domain/tasks';
@@ -141,6 +142,37 @@ export class SalesService {
     const norm = normalizedFields(parsed.data);
     const visible = await this.listLeads();
     return { data: parsed.data, norm, duplicates: findDuplicates({ ...norm, customer_name: parsed.data.customer_name }, visible) };
+  }
+
+  /**
+   * DEMO only: load the company's project sizing sheet (as JSON) into this browser. Projects without phone or email
+   * are allowed here because the sheet has none; each gets a sizing note listing what is still missing.
+   * Re-importing the same file skips projects already loaded.
+   */
+  async importProjects(file: unknown): Promise<{ created: number; skipped: number; leadIds: string[] }> {
+    if (this.store.mode !== 'demo') throw new Error('Project import is only available in DEMO mode for now.');
+    if (!['sales', 'manager', 'admin'].includes(this.session.role)) throw new Error('Your role cannot import projects.');
+    const parsed = importFileSchema.safeParse(file);
+    if (!parsed.success) throw new Error('This file is not a Solar AI Expert project import (format sae-project-import-v1).');
+    const existing = new Set((await this.listLeads()).map((l) => l.lead_source));
+    let created = 0; let skipped = 0; const leadIds: string[] = [];
+    for (const p of parsed.data.projects) {
+      const f = leadFields(p);
+      if (existing.has(f.lead_source)) { skipped++; continue; }
+      const id = uuid();
+      const lead: Lead = {
+        id, ...this.meta(), status: 'new', customer_name: f.customer_name, phone: '', email: '', address: f.address, contact_person: f.contact_person, lead_source: f.lead_source, notes: f.notes,
+        ...normalizedFields({ phone: '', email: '', address: f.address }), owner_uid: this.session.uid, assignee_uids: [],
+        consent: null, disqualification_reason: null, lost_reason: null, duplicate_warnings: [],
+        status_history: [{ status: 'new', at: this.clock(), by: this.session.uid }],
+      };
+      await this.store.create(`${this.tp}/leads/${id}`, lead);
+      await this.addActivity(id, 'created', `Imported from ${parsed.data.source}`, false);
+      await this.addActivity(id, 'note', sizingNote(p, parsed.data.source), false);
+      await this.server.audit({ action: 'lead.import', entity: 'lead', entity_id: id, after: { lead_source: f.lead_source } });
+      created++; leadIds.push(id);
+    }
+    return { created, skipped, leadIds };
   }
 
   async createLead(input: LeadInput, opts: { acknowledgedDuplicates: boolean; consent: Consent | null }): Promise<Lead> {

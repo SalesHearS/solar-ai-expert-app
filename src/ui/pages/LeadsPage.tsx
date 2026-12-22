@@ -7,10 +7,11 @@ import { ErrorBox, Select } from '../components';
 import { statusLabel } from '../format';
 import { LEAD_STATUSES, type LeadStatus } from '../../domain/types';
 import { normalizeAddress, normalizePhoneVN } from '../../domain/dedup';
+import { ProjectImport } from '../ProjectImport';
 
 export function LeadsPage() {
   const { service } = useApp();
-  const { data, error, loading } = useAsync(() => service.listLeads(), [service]);
+  const { data, error, loading, reload } = useAsync(() => service.listLeads(), [service]);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<LeadStatus | 'all'>('all');
   const nq = normalizeAddress(q);
@@ -22,6 +23,7 @@ export function LeadsPage() {
         <h1>{t('leads.title')}</h1>
         <Link className="btn primary" to="/leads/new" style={{ flex: '0 0 auto' }}>{t('leads.new')}</Link>
       </div>
+      <ProjectImport onDone={reload} />
       <div className="card row">
         <label className="field" style={{ flex: '2 1 220px' }}>
           <span className="sr-only">{t('leads.search')}</span>
