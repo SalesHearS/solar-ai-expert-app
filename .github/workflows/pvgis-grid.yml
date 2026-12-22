@@ -1,0 +1,21 @@
+name: Build PVGIS grid for Vietnam
+# Manual: fetches real PVGIS yields on a 0.5° grid so the free (Spark) app can use them without a server.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  grid:
+    if: github.repository == 'SalesHearS/solar-ai-expert-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/pvgis-grid.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvgis-grid-vn
+          path: pvgis-grid-vn.json
+          if-no-files-found: error
