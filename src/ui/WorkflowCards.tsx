@@ -30,6 +30,9 @@ export function TodayCard() {
               {(a.kind === 'no_next_step' || a.kind === 'quoted_no_next_step') && (
                 <button className="primary" disabled={busy === a.lead_id} onClick={() => run(a.lead_id, () => service.scheduleFollowup(a.lead_id, { kind: 'routine', offsetDays: 3 }, t('today.quickNote')))}>{t('today.book3')}</button>
               )}
+              {(a.kind === 'followup_overdue' || a.kind === 'followup_today') && a.followup_id && (
+                <button className="primary" disabled={busy === a.lead_id} onClick={() => run(a.lead_id, async () => { await service.completeFollowup(a.lead_id, a.followup_id!, t('today.calledNote')); await service.scheduleFollowup(a.lead_id, { kind: 'routine', offsetDays: 3 }, t('today.quickNote')); })}>{t('today.calledBook3')}</button>
+              )}
               {a.kind === 'followup_overdue' && a.followup_id && (
                 <button disabled={busy === a.lead_id} onClick={() => run(a.lead_id, () => service.snoozeFollowup(a.lead_id, a.followup_id!, tomorrow(new Date().toISOString())))}>{t('today.toTomorrow')}</button>
               )}

@@ -479,5 +479,7 @@ export const en = {
   'team.nudge': 'Nudge',
   'team.nudged': 'Task sent to {name} with {n} customer(s) to update.',
   'team.nothing': '{name} has nothing to update.',
+  'today.calledBook3': 'Called: book next in 3 days',
+  'today.calledNote': 'Called (logged from To do today)',
 } as const;
 export type MessageKey = keyof typeof en;

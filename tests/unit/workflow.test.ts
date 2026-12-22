@@ -55,3 +55,17 @@ describe('workflow automation in the service', () => {
     expect(await csmo.nudgeRep('demo-sales-2')).toBeNull();
   });
 });
+
+describe('one-tap call logging', () => {
+  it('completing a due call-back and booking the next one leaves the customer off today\'s list', async () => {
+    const w = await demoWorld(fixedClock('2026-12-22T03:00:00.000Z'));
+    const s = w.as('demo-sales-1', 'sales');
+    const l = await s.createLead({ customer_name: 'Hà Văn Gọi', phone: '0919 000 801' }, { acknowledgedDuplicates: true, consent: null });
+    const f = await s.scheduleFollowup(l.id, { kind: 'custom', date: '2026-12-22' }, 'call');
+    expect((await s.myNextActions()).find((a) => a.lead_id === l.id)!.kind).toBe('followup_today');
+    await s.completeFollowup(l.id, f.id, 'Called (logged from To do today)');
+    await s.scheduleFollowup(l.id, { kind: 'routine', offsetDays: 3 }, 'quick');
+    expect((await s.myNextActions()).some((a) => a.lead_id === l.id)).toBe(false);
+    expect((await s.listActivities(l.id)).some((a) => a.kind === 'followup_done')).toBe(true);
+  });
+});

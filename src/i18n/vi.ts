@@ -481,4 +481,6 @@ export const vi: Record<MessageKey, string> = {
   'team.nudge': 'Nhắc',
   'team.nudged': 'Đã giao việc cho {name}: {n} khách cần cập nhật.',
   'team.nothing': '{name} không có khách nào cần cập nhật.',
+  'today.calledBook3': 'Đã gọi, hẹn lại sau 3 ngày',
+  'today.calledNote': 'Đã gọi (ghi từ Việc hôm nay)',
 };
