@@ -23,6 +23,7 @@ export const vi: Record<MessageKey, string> = {
   'nav.data': 'Thiết bị & giá',
   'nav.approvals': 'Phê duyệt',
   'nav.audit': 'Nhật ký',
+  'leads.noConsent': 'Chưa có đồng ý',
   'leads.export': 'Xuất CSV',
   'export.col.name': 'Khách hàng',
   'export.col.phone': 'Số điện thoại',

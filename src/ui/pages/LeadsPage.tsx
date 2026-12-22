@@ -53,7 +53,7 @@ export function LeadsPage() {
         {leads.map((l) => (
           <li key={l.id}>
             <Link to={`/leads/${l.id}`}><strong>{l.customer_name}</strong></Link> <span className="badge">{statusLabel(l.status)}</span>
-            {!l.consent?.given && <span className="badge warn" style={{ marginLeft: 4 }}>no consent</span>}
+            {!l.consent?.given && <span className="badge warn" style={{ marginLeft: 4 }}>{t('leads.noConsent')}</span>}
             <div className="muted">{[l.phone, l.email, l.address].filter(Boolean).join(' · ')}</div>
           </li>
         ))}

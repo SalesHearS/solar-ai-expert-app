@@ -21,6 +21,7 @@ export const en = {
   'nav.data': 'Catalog & prices',
   'nav.approvals': 'Approvals',
   'nav.audit': 'Audit log',
+  'leads.noConsent': 'No consent yet',
   'leads.export': 'Export CSV',
   'export.col.name': 'Customer',
   'export.col.phone': 'Phone',
