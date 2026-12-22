@@ -297,6 +297,13 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Training record: each member confirms they have read their role guide (ISO 9001 7.2 competence evidence).
+      match /training_records/{memberId} {
+        allow read: if isMember(t);
+        allow create, update: if isMember(t) && memberId == uid() && request.resource.data.uid == uid()
+          && request.resource.data.tenant_id == t && request.resource.data.acknowledged_at is string;
+        allow delete: if false;
+      }
       // Quality issues (complaints, nonconformities, improvements) with corrective action and four-eyes verification.
       match /quality_issues/{issueId} {
         allow read: if isMember(t);

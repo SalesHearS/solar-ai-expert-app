@@ -891,6 +891,44 @@ export class SalesService {
     await this.server.audit({ action: 'tariff.review', entity: 'tariff', entity_id: id, after: { reviewedBy: next.tariff.reviewedBy } });
   }
 
+  // ---------- training record (role guide read) ----------
+  async acknowledgeGuide(version: string): Promise<void> {
+    await this.store.set(`${this.tp}/training_records/${this.session.uid}`, { uid: this.session.uid, tenant_id: this.session.tenantId, role: this.session.role, guide_version: version, acknowledged_at: this.clock() });
+  }
+  async listTrainingRecords(): Promise<Array<{ uid: string; role: string; guide_version: string; acknowledged_at: string }>> {
+    return this.store.list(`${this.tp}/training_records`);
+  }
+
+  /** Admin/manager setup checklist: what still stands between the app and real quoting, with where to fix it. */
+  async setupChecklist(): Promise<Array<{ key: string; done: boolean; count: number | null; path: string }>> {
+    const [tariffs, installs, pbs, catalog, finance, policy, privacy, members, training, invites, issues] = await Promise.all([
+      this.listTariffs(), this.listInstallPrices().catch(() => []), this.listPricebooks(), this.listCatalog(), this.getFinance(), this.getCommercialPolicy(),
+      this.getPrivacySettings(), this.listMembers(), this.listTrainingRecords().catch(() => []), this.listInvites(), this.listQualityIssues().catch(() => []),
+    ]);
+    const today = this.clock().slice(0, 10);
+    const unreviewedTariffs = tariffs.filter((x) => !x.wholesale && !x.tariff.demo && !x.tariff.reviewedBy).length;
+    const unreviewedInstall = installs.filter((x) => !x.reviewed_by).length;
+    const realPb = pbs.some((p) => p.status === 'approved' && !p.demo);
+    const realCatalog = catalog.filter((c) => c.approved && c.spec && !c.spec.demo).length;
+    const active = members.filter((m) => m.active);
+    const trained = new Set(training.map((r) => r.uid));
+    const untrained = active.filter((m) => !trained.has(m.uid)).length;
+    const pendingInvites = invites.filter((i) => !i.accepted_uid).length;
+    const overdueIssues = issues.filter((i) => i.status !== 'closed' && i.due_local_date < today).length;
+    return [
+      { key: 'invites', done: pendingInvites === 0, count: pendingInvites, path: '/team' },
+      { key: 'training', done: untrained === 0, count: untrained, path: '/team' },
+      { key: 'tariffs', done: tariffs.length > 0 && unreviewedTariffs === 0, count: unreviewedTariffs, path: '/data' },
+      { key: 'install', done: installs.length > 0 && unreviewedInstall === 0, count: unreviewedInstall, path: '/data' },
+      { key: 'catalog', done: realCatalog > 0, count: null, path: '/data' },
+      { key: 'pricebook', done: realPb, count: null, path: '/data' },
+      { key: 'finance', done: finance.set, count: null, path: '/data' },
+      { key: 'policy', done: !!policy, count: null, path: '/data' },
+      { key: 'retention', done: privacy.retention_months !== null, count: null, path: '/data' },
+      { key: 'quality', done: overdueIssues === 0, count: overdueIssues, path: '/quality' },
+    ];
+  }
+
   // ---------- quality: issues, corrective action, customer feedback ----------
   async listQualityIssues(): Promise<QualityIssue[]> { return (await this.store.list<QualityIssue>(`${this.tp}/quality_issues`)).sort((a, b) => b.created_at.localeCompare(a.created_at)); }
   async raiseQualityIssue(p: { kind: QualityKind; severity: QualitySeverity; title: string; description: string; lead_id: string | null; owner_uid: string; due_local_date: string }): Promise<QualityIssue> {

@@ -9,6 +9,7 @@ import { seedSamplePipeline } from '../../data/demoSeed';
 import { MoveWorkCard } from '../MoveWorkCard';
 import { TeamCard } from '../WorkflowCards';
 import { EsgPortfolioCard } from '../EsgCards';
+import { SetupChecklist } from '../SetupChecklist';
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 
@@ -29,6 +30,7 @@ export function DashboardPage() {
     <>
       <h1>{t('dash.title')}</h1>
       <ErrorBox error={data.error ?? err} />
+      <SetupChecklist />
       {mode === 'demo' && ['manager', 'admin'].includes(session.role) && !seeded.data && !seeded.loading && (
         <div className="card">
           <p className="muted">{t('dash.samplesIntro')}</p>

@@ -8,12 +8,15 @@ const key = (uid: string) => `sae.guide.done.${uid}`;
 const read = (uid: string) => { try { return localStorage.getItem(key(uid)) === '1'; } catch { return false; } };
 
 /** Short, role-specific "how to start" card. Shown on the role's first page until dismissed; always on /guide. */
+export const GUIDE_VERSION = '2026-12-22';
+
 export function RoleGuide({ always = false }: { always?: boolean }) {
-  const { session } = useApp();
+  const { session, service } = useApp();
   const [done, setDone] = useState(() => read(session.uid));
   if (done && !always) return null;
   const steps = ROLE_GUIDE[session.role];
   const hide = () => { try { localStorage.setItem(key(session.uid), '1'); } catch { /* private mode */ } setDone(true); };
+  const ack = async () => { try { await service.acknowledgeGuide(GUIDE_VERSION); } catch { /* recorded next time */ } hide(); };
   return (
     <section className="card guide" aria-labelledby="guide-title">
       <h2 id="guide-title">{t('guide.title', { role: t(`role.${session.role}` as MessageKey) })}</h2>
@@ -26,7 +29,10 @@ export function RoleGuide({ always = false }: { always?: boolean }) {
           </li>
         ))}
       </ol>
-      {!always && <button onClick={hide}>{t('guide.hide')}</button>}
+      <div className="actions">
+        <button className="primary" onClick={() => void ack()}>{t('guide.ack')}</button>
+        {!always && <button onClick={hide}>{t('guide.hide')}</button>}
+      </div>
     </section>
   );
 }

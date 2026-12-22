@@ -9,6 +9,7 @@ import { ROLES, type Role } from '../../domain/types';
 /** Team: members and invitations. Admins invite Google accounts with a role, change roles and deactivate people. */
 export function TeamPage() {
   const { service, session, mode } = useApp();
+  const training = useAsync(() => service.listTrainingRecords().catch(() => []), [service]);
   const members = useAsync(() => service.listMembers(), [service]);
   const invites = useAsync(() => service.listInvites(), [service]);
   const [f, setF] = useState({ email: '', display_name: '', role: 'sales' as Role });
@@ -49,7 +50,7 @@ export function TeamPage() {
       <section className="card" aria-label={t('team.members')}>
         <h2>{t('team.members')}</h2>
         <div className="table-wrap"><table>
-          <thead><tr><th>{t('team.col.name')}</th><th>{t('team.col.email')}</th><th>{t('team.col.role')}</th><th>{t('team.col.status')}</th></tr></thead>
+          <thead><tr><th>{t('team.col.name')}</th><th>{t('team.col.email')}</th><th>{t('team.col.role')}</th><th>{t('team.col.status')}</th><th>{t('team.col.guide')}</th></tr></thead>
           <tbody>
             {(members.data ?? []).sort((a, b) => a.display_name.localeCompare(b.display_name)).map((m) => (
               <tr key={m.uid}>
@@ -61,6 +62,7 @@ export function TeamPage() {
                 <td>{m.active ? t('team.active') : t('team.inactive')}{' '}
                   {isAdmin && m.uid !== session.uid && <button onClick={() => run(() => service.setMember(m.uid, { active: !m.active }), t('team.saved'))}>{t(m.active ? 'team.deactivate' : 'team.reactivate')}</button>}
                 </td>
+                <td>{(() => { const r = training.data?.find((x) => x.uid === m.uid); return r ? fmtDateTime(r.acknowledged_at) : <span className="badge warn">{t('team.guideNotYet')}</span>; })()}</td>
               </tr>
             ))}
           </tbody>
