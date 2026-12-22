@@ -1,6 +1,7 @@
 /** Firebase wiring for production/staging. Only loaded when VITE_FIREBASE_API_KEY is configured. */
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { GoogleAuthProvider, connectAuthEmulator, getAuth, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type Auth, type User } from 'firebase/auth';
+import { GoogleAuthProvider, connectAuthEmulator, getAuth, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type Auth, type User } from 'firebase/auth';
+import { authErrorCode } from './authErrors';
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, writeBatch, type Firestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
 import { browserServerApi, type Session, type ServerApi } from './service';
@@ -39,13 +40,30 @@ export function getFirebase(): FirebaseHandles {
   return handles;
 }
 
+/**
+ * Google sign-in. The popup works on desktop and on phones (Safari iOS, Chrome Android): it opens a tab and returns.
+ * The redirect flow is only a fallback, because with the default authDomain (project.firebaseapp.com) on another
+ * host, Safari and Chrome's storage partitioning lose the redirect result and the user lands back on the sign-in page.
+ */
 export async function googleSignIn(): Promise<void> {
   const { auth } = getFirebase();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
-  if (mobile) await signInWithRedirect(auth, provider);
-  else await signInWithPopup(auth, provider);
+  // A fresh sign-in resets the idle clock, so an old "last active" time cannot sign the user straight out again.
+  try { localStorage.setItem('sae.lastActive', String(Date.now())); } catch { /* storage blocked */ }
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (e) {
+    const code = authErrorCode(e);
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') { await signInWithRedirect(auth, provider); return; }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || code === 'auth/user-cancelled') return;
+    throw e;
+  }
+}
+
+/** Error left by a redirect sign-in (if one was used), so it is shown instead of silently returning to sign-in. */
+export async function pendingRedirectError(): Promise<unknown> {
+  try { await getRedirectResult(getFirebase().auth); return null; } catch (e) { return e; }
 }
 
 export async function firebaseSignOut(): Promise<void> { await signOut(getFirebase().auth); }

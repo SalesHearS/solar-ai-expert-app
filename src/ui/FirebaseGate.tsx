@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import type { AppCtx } from './AppContext';
-import { firebaseServerApi, firebaseSignOut, getFirebase, googleSignIn, resolveSession, sparkServerApi, watchAuth, type ResolveResult } from '../data/firebase';
+import { firebaseServerApi, firebaseSignOut, getFirebase, googleSignIn, pendingRedirectError, resolveSession, sparkServerApi, watchAuth, type ResolveResult } from '../data/firebase';
+import { authErrorCode, authErrorKey, chromeIntentUrl, inAppBrowser, isAndroid } from '../data/authErrors';
 import { firebasePlan } from '../data/config';
 import { FirestoreStore } from '../data/firestoreStore';
 import { SalesService } from '../data/service';
-import { ErrorBox } from './components';
 import { draftVault } from './offline';
 import { HearsWordmark } from './BrandLogo';
 
@@ -13,7 +13,14 @@ import { HearsWordmark } from './BrandLogo';
 export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode }) {
   const [state, setState] = useState<ResolveResult | { kind: 'loading' }>({ kind: 'loading' });
   const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   useEffect(() => watchAuth((u) => { resolveSession(u).then(setState, (e: unknown) => { setError(e); setState({ kind: 'signed_out' }); }); }), []);
+  useEffect(() => { void pendingRedirectError().then((e) => { if (e) setError(e); }); }, []);
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const inApp = inAppBrowser(ua);
+  const signIn = () => { setError(null); setBusy(true); googleSignIn().catch(setError).finally(() => setBusy(false)); };
+  const copy = () => { void navigator.clipboard?.writeText(window.location.href).then(() => setCopied(true), () => setCopied(false)); };
   if (state.kind === 'loading') return <p>{t('app.loading')}</p>;
   if (state.kind === 'ok') {
     const session = state.session;
@@ -26,8 +33,19 @@ export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode })
       <div className="card">
         <h2>{t('auth.title')}</h2>
         {state.kind === 'not_provisioned' && <div className="alert warn">{t('auth.notProvisioned', { email: state.email })}</div>}
-        <ErrorBox error={error} />
-        <button className="primary" onClick={() => googleSignIn().catch(setError)}>{t('auth.google')}</button>
+        {inApp && (
+          <div className="alert warn" role="alert">
+            <p>{t('auth.inApp', { app: inApp })}</p>
+            <div className="actions">
+              {isAndroid(ua) && <a className="btn primary" href={chromeIntentUrl(window.location.href)}>{t('auth.openChrome')}</a>}
+              <button onClick={copy}>{copied ? t('auth.copied') : t('auth.copyLink')}</button>
+            </div>
+            <p className="muted">{window.location.origin}</p>
+          </div>
+        )}
+        {Boolean(error) && <div className="alert error" role="alert">{t(authErrorKey(error), { code: authErrorCode(error) || String(error instanceof Error ? error.message : error) })}</div>}
+        <button className={inApp ? undefined : 'primary'} onClick={signIn} disabled={busy}>{busy ? t('app.loading') : t('auth.google')}</button>
+        <p className="muted">{t('auth.mobileHint')}</p>
         {state.kind === 'not_provisioned' && <button onClick={() => void firebaseSignOut()}>{t('nav.signOut')}</button>}
       </div>
     </main>
