@@ -19,8 +19,8 @@ h3 { font-size: 1rem; margin: 0.8rem 0 0.4rem; }
 .brand-title .brand-mark { color: var(--brand); }
 .topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .topbar nav a, .topbar button { color: #fff; text-decoration: none; padding: 10px 10px; border-radius: 6px; min-height: 44px; display: inline-flex; align-items: center; background: transparent; border: 0; font: inherit; cursor: pointer; }
-.topbar nav a.active, .topbar nav a:hover { background: rgba(255,255,255,0.15); }
-.who { font-size: 0.8rem; opacity: 0.9; width: 100%; }
+.topbar nav a.active, .topbar nav a:hover { background: rgba(0,0,0,0.22); }
+.who { font-size: 0.8rem; width: 100%; }
 main { max-width: 1100px; margin: 0 auto; padding: 12px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
@@ -107,7 +107,7 @@ table.sens.funnel td:first-child { white-space: nowrap; }
 .table-wrap table { min-width: 640px; }
 .table-wrap td { vertical-align: top; }
 .lang { display: inline-flex; gap: 4px; align-items: center; }
-.lang button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.22); font-weight: 600; }
+.lang button[aria-pressed='true'] { background: rgba(0, 0, 0, 0.25); font-weight: 600; }
 main > .lang button { border: 1px solid var(--green-2); color: var(--green); background: #fff; }
 main > .lang button[aria-pressed='true'] { background: var(--green-2); color: #fff; }
 main > .lang { margin-bottom: 12px; }
