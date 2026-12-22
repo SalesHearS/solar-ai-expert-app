@@ -21,6 +21,8 @@ import { fetchYieldWithFallback } from '../../data/pvgisClient';
 import { extractBillOnServer } from '../../data/ocrClient';
 import { extractionToBill } from '../../domain/ocr';
 import { addDays, localDate } from '../../engine/time';
+import { last12Months, quickBills, type QuickUnit } from '../../domain/quickBills';
+import type { Tariff } from '../../engine/tariff';
 import { draftVault } from '../offline';
 import { resolveConflict, syncDraft, type OfflineDraft } from '../../data/offlineDrafts';
 import { simulatedBillOcr, simulatedPvgis, type SimulatedPvgisMode } from '../../data/simulated';
@@ -29,7 +31,9 @@ import type { ModuleSpec, RoofPlaneInput } from '../../engine';
 
 const num = (v: number, digits = 0): string => v.toLocaleString(getLocale() === 'vi' ? 'vi-VN' : 'en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-const STEPS = [1, 2, 3, 4, 5, 6, 7] as const;
+/** Five screens for the rep: site, roof, consumption, options (with optional goals), quote. Stored steps 1 and 5 open as 2 and 6. */
+const STEPS = [2, 3, 4, 6, 7] as const;
+const uiStep = (n: number) => (n <= 2 ? 2 : n === 5 ? 6 : n);
 
 export function SurveyWizard() {
   const { id = '' } = useParams();
@@ -92,18 +96,45 @@ export function SurveyWizard() {
     if (r) { setS(r); setSavedAt(r.updated_at); }
     loaded.reload();
   }
-  async function go(step: number) { const saved = await save({ ...s!, step }); if (saved) setCtx(null); }
+  /** Fill missing roof yields automatically (DEMO: simulated PVGIS; official app: PVGIS or its cached grid). */
+  async function withYields(next: Survey): Promise<Survey> {
+    if (next.site.lat === null || next.site.lon === null) return next;
+    const yields = { ...next.yields };
+    const failed: string[] = [];
+    for (const r of next.roofPlanes) {
+      if (yields[r.id]) continue;
+      const params = { lat: next.site.lat, lon: next.site.lon, tiltDeg: r.tiltDeg, azimuthDeg: r.azimuthDeg, lossesPct: 14 };
+      const y = mode === 'firebase' ? await fetchYieldWithFallback(params) : await simulatedPvgis(params, simMode);
+      if (y.ok) yields[r.id] = y.yield; else failed.push(`${r.label}: ${y.message}`);
+    }
+    if (failed.length) setErr(new Error(failed.join(' ')));
+    return { ...next, yields };
+  }
+  async function go(target: number) {
+    let next: Survey = { ...s!, step: target };
+    if (target === 4 && !next.tariffId && next.site.buildingType === 'house') {
+      const res = tariffOptions(tariffs.data ?? []).find((o) => /^(EVN-SH-|DEMO-RES)/.test(o.value));
+      if (res) next = { ...next, tariffId: res.value };
+    }
+    if (target > 3 && next.roofPlanes.some((r) => !next.yields[r.id])) { setBusy(true); next = await withYields(next); setBusy(false); }
+    const saved = await save(next);
+    if (!saved) return;
+    setCtx(null);
+    if (uiStep(target) === 6 && saved.roofPlanes.length > 0) { setBusy(true); try { setCtx(await previewOptions(service, saved)); } catch (e) { setErr(e); } setBusy(false); }
+  }
+  async function runOptions() { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { setCtx(await previewOptions(service, saved)); } catch (e) { setErr(e); } } setBusy(false); }
 
-  const step = s.step;
+  const step = uiStep(s.step);
+  const idx = STEPS.indexOf(step as (typeof STEPS)[number]);
   const siteIssues = validateSite(s.site);
   return (
     <>
       <Link to={`/leads/${id}`}>← {lead.data.customer_name}</Link>
       <h1>{t('survey.title')}</h1>
-      <nav className="stepper" aria-label={t('survey.step', { n: step })}>
-        {STEPS.map((n) => <button key={n} aria-current={n === step ? 'step' : undefined} onClick={() => go(n)}>{n}. {t(`survey.steps.${n}` as MessageKey)}</button>)}
+      <nav className="stepper" aria-label={t('survey.step', { n: idx + 1 })}>
+        {STEPS.map((n, i) => <button key={n} aria-current={n === step ? 'step' : undefined} onClick={() => go(n)}>{i + 1}. {t(`survey.steps.${n}` as MessageKey)}</button>)}
       </nav>
-      <p className="muted" role="status">{t('survey.step', { n: step })}{savedAt ? ` · ${t('survey.savedAt', { time: fmtDateTime(savedAt) })}` : ''}</p>
+      <p className="muted" role="status">{t('survey.step', { n: idx + 1 })}{busy ? ` · ${t('survey.working')}` : ''}{savedAt ? ` · ${t('survey.savedAt', { time: fmtDateTime(savedAt) })}` : ''}</p>
       <ErrorBox error={err} />
       {mode === 'demo' && <label className="check"><input type="checkbox" checked={simOffline} onChange={(e) => setSimOffline(e.target.checked)} /> {t('survey.offline.simulate')}</label>}
       {(offlineNote || pending.data) && !conflict && (
@@ -119,23 +150,16 @@ export function SurveyWizard() {
         </div>
       )}
 
-      {step === 1 && (
-        <section className="card">
-          <h2>{t('survey.steps.1')}</h2>
-          <dl className="kv"><dt>{t('leads.name')}</dt><dd>{lead.data.customer_name}</dd><dt>{t('leads.phone')}</dt><dd>{lead.data.phone || '—'}</dd><dt>{t('leads.address')}</dt><dd>{lead.data.address || '—'}</dd></dl>
-          {lead.data.consent?.given ? <p className="alert ok">✓ {t('leads.consentGiven')}</p> : <p className="alert warn">{t('leads.consentMissing')} <Link to={`/leads/${id}`}>{t('leads.recordConsent')}</Link></p>}
-        </section>
-      )}
-
       {step === 2 && (
         <section className="card">
           <h2>{t('survey.steps.2')}</h2>
+          {!lead.data.consent?.given && <p className="alert warn">{t('leads.consentMissing')} <Link to={`/leads/${id}`}>{t('leads.recordConsent')}</Link></p>}
           <TextInput label={t('survey.site.address')} value={s.site.address || lead.data.address} onChange={(v) => update({ site: { ...s.site, address: v } })} />
           <div className="row">
-            <TextInput label={t('survey.site.maps')} value={s.site.mapsUrl} onChange={(v) => update({ site: { ...s.site, mapsUrl: v } })} />
+            <TextInput label={t('survey.site.maps')} hint={t('survey.site.mapsHint')} value={s.site.mapsUrl} onChange={(v) => { const c = parseMapsUrl(v); update({ site: { ...s.site, mapsUrl: v, ...(c ? { lat: c.lat, lon: c.lon } : {}) } }); }} />
             <button onClick={() => { const c = parseMapsUrl(s.site.mapsUrl); if (c) update({ site: { ...s.site, lat: c.lat, lon: c.lon } }); else setErr(new Error('No coordinates found in this link. Open the place in Google Maps and copy the full URL, or enter coordinates.')); }}>{t('survey.site.useMaps')}</button>
           </div>
-          <button onClick={() => navigator.geolocation?.getCurrentPosition((p) => update({ site: { ...s.site, lat: Math.round(p.coords.latitude * 1e6) / 1e6, lon: Math.round(p.coords.longitude * 1e6) / 1e6, gpsAccuracyM: Math.round(p.coords.accuracy), gpsCapturedAt: new Date().toISOString() } }), (e) => setErr(new Error(`GPS unavailable: ${e.message}. Enter coordinates or a Maps link.`)), { enableHighAccuracy: true, timeout: 15000 })}>{t('survey.site.gps')}</button>
+          <button className="primary" onClick={() => navigator.geolocation?.getCurrentPosition((p) => update({ site: { ...s.site, lat: Math.round(p.coords.latitude * 1e6) / 1e6, lon: Math.round(p.coords.longitude * 1e6) / 1e6, gpsAccuracyM: Math.round(p.coords.accuracy), gpsCapturedAt: new Date().toISOString() } }), (e) => setErr(new Error(`GPS unavailable: ${e.message}. Enter coordinates or a Maps link.`)), { enableHighAccuracy: true, timeout: 15000 })}>{t('survey.site.gps')}</button>
           {s.site.gpsAccuracyM !== null && <p className="muted">{t('survey.site.accuracy', { m: s.site.gpsAccuracyM })}</p>}
           <div className="grid2">
             <NumberInput label={t('survey.site.lat')} required min={-90} max={90} value={s.site.lat} onChange={(v) => update({ site: { ...s.site, lat: v } })} />
@@ -181,11 +205,13 @@ export function SurveyWizard() {
         </section>
       )}
 
-      {step === 4 && <BillsStep ocr={mode === 'firebase' ? 'server' : 'simulated'} leadId={id} s={s} update={update} tariffs={tariffOptions(tariffs.data ?? [])} confirmer={service.session.uid} />}
+      {step === 4 && <BillsStep ocr={mode === 'firebase' ? 'server' : 'simulated'} leadId={id} s={s} update={update} tariffs={tariffOptions(tariffs.data ?? [])} docs={tariffs.data ?? []} confirmer={service.session.uid} />}
 
-      {step === 5 && (
-        <section className="card">
-          <h2>{t('survey.steps.5')}</h2>
+      {step === 6 && (
+        <section>
+          <h2>{t('survey.steps.6')}</h2>
+          <details className="card">
+          <summary>{t('survey.goals.optional')}</summary>
           <div className="grid2">
             <NumberInput label={t('survey.goals.budget')} min={0} value={s.goals.budgetVnd} onChange={(v) => update({ goals: { ...s.goals, budgetVnd: v } })} />
             <Select label={t('survey.goals.priority')} value={s.goals.priority} onChange={(v) => update({ goals: { ...s.goals, priority: v } })} options={(['savings', 'balanced', 'backup'] as const).map((p) => ({ value: p, label: t(`survey.goals.priority.${p}`) }))} />
@@ -194,13 +220,8 @@ export function SurveyWizard() {
           </div>
           <label className="check"><input type="checkbox" checked={s.goals.wantsExpansion} onChange={(e) => update({ goals: { ...s.goals, wantsExpansion: e.target.checked } })} /> {t('survey.goals.expansion')}</label>
           <label className="field">{t('survey.goals.notes')}<textarea value={s.goals.notes} onChange={(e) => update({ goals: { ...s.goals, notes: e.target.value } })} /></label>
-        </section>
-      )}
-
-      {step === 6 && (
-        <section>
-          <h2>{t('survey.steps.6')}</h2>
-          <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { setCtx(await previewOptions(service, saved)); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.options.run')}</button>
+        </details>
+          <button className={ctx ? '' : 'primary'} disabled={busy} onClick={() => void runOptions()}>{t(ctx ? 'survey.options.rerun' : 'survey.options.run')}</button>
           {ctx && <OptionsView ctx={ctx} />}
         </section>
       )}
@@ -214,32 +235,35 @@ export function SurveyWizard() {
               <NumberInput label={t('survey.quote.discount')} min={0} step={100000} value={discount} onChange={setDiscount} hint={t('survey.quote.discountHint')} />
               {(discount ?? 0) > 0 && <TextInput label={t('survey.quote.discountReason')} value={discountReason} onChange={setDiscountReason} required />}
             </div>
-            <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { const q = await service.issueQuote(id, validity, undefined, (discount ?? 0) > 0 ? { vnd: Math.round(discount ?? 0), reason: discountReason } : null); setIssued({ report: q.snapshot.report_id, hash: q.content_hash }); setQuoteKey((k) => k + 1); lead.reload(); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.quote.issue')}</button>
+            <button className="primary" disabled={busy} onClick={async () => { setBusy(true); setErr(null); const saved = await save(); if (saved) { try { if (saved.status !== 'complete') await service.saveSurvey({ ...saved, status: 'complete' }); const q = await service.issueQuote(id, validity, undefined, (discount ?? 0) > 0 ? { vnd: Math.round(discount ?? 0), reason: discountReason } : null); setIssued({ report: q.snapshot.report_id, hash: q.content_hash }); setQuoteKey((k) => k + 1); lead.reload(); } catch (e) { setErr(e); } } setBusy(false); }}>{t('survey.quote.issue')}</button>
             {issued && <p className="alert ok" role="status">{t('survey.quote.issued', { report: issued.report, hash: issued.hash.slice(0, 16) + '…' })}</p>}
             <QuoteVersions leadId={id} refreshKey={quoteKey} />
           </div>
           <p>{t('survey.quote.followupHint')}</p>
           <FollowupPanel leadId={id} refreshKey={quoteKey} closed={['won', 'lost', 'disqualified'].includes(lead.data.status)} />
-          <button onClick={async () => { const saved = await save(); if (saved) { try { await service.completeSurvey(saved); lead.reload(); setSavedAt(new Date().toISOString()); } catch (e) { setErr(e); } } }}>{t('survey.complete')}</button>
+          {!issued && <button onClick={async () => { const saved = await save(); if (saved) { try { await service.completeSurvey(saved); lead.reload(); setSavedAt(new Date().toISOString()); } catch (e) { setErr(e); } } }}>{t('survey.complete')}</button>}
         </section>
       )}
 
       <div className="sticky-actions">
-        <button disabled={step <= 1} onClick={() => go(step - 1)}>{t('app.back')}</button>
+        <button disabled={idx <= 0 || busy} onClick={() => go(STEPS[idx - 1]!)}>{t('app.back')}</button>
         <button onClick={() => save()}>{t('app.saveDraft')}</button>
-        <button className="primary" disabled={step >= 7} onClick={() => go(step + 1)}>{t('app.next')}</button>
+        <button className="primary" disabled={idx >= STEPS.length - 1 || busy} onClick={() => go(STEPS[idx + 1]!)}>{t('app.next')}</button>
       </div>
     </>
   );
 }
 
-function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; confirmer: string; ocr: 'server' | 'simulated'; leadId: string }) {
+function BillsStep({ s, update, tariffs, docs, confirmer, ocr, leadId }: { s: Survey; update: (p: Partial<Survey>) => void; tariffs: Array<{ value: string; label: string }>; docs: TariffDoc[]; confirmer: string; ocr: 'server' | 'simulated'; leadId: string }) {
   const [csvErr, setCsvErr] = useState<string | null>(null);
   const setBill = (i: number, patch: Partial<BillEntry>) => update({ bills: s.bills.map((b, k) => (k === i ? { ...b, ...patch } : b)) });
   return (
     <section className="card">
       <h2>{t('survey.steps.4')}</h2>
       <Select label={t('survey.bills.tariff')} value={s.tariffId} onChange={(v) => update({ tariffId: v })} options={[{ value: '', label: '—' }, ...tariffs]} />
+      <QuickBills s={s} update={update} docs={docs} uid={confirmer} />
+      <details>
+      <summary>{t('survey.bills.detailed', { n: s.bills.length })}</summary>
       <p className="muted">{t('survey.bills.recommend', { n: s.bills.length })}</p>
       {s.bills.map((b, i) => {
         const issues = validateBill(b);
@@ -288,6 +312,7 @@ function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; 
       }} /></label>
       {csvErr && <p className="alert error" role="alert">{csvErr}</p>}
       {s.interval && <p className="muted">{t('survey.bills.intervalLoaded', { n: s.interval.hourly.length, start: s.interval.startIso })}</p>}
+      </details>
     </section>
   );
 }
@@ -362,4 +387,37 @@ function tariffOptions(docs: TariffDoc[]): Array<{ value: string; label: string 
   const live = docs.filter((d) => !d.family || (d.tariff.effectiveFrom <= today && (d.tariff.effectiveTo === null || d.tariff.effectiveTo >= today)));
   return live.sort((a, b) => (a.tariff.demo ? 1 : 0) - (b.tariff.demo ? 1 : 0) || tariffName(a).localeCompare(tariffName(b)))
     .map((x) => ({ value: x.id, label: `${tariffName(x)}${x.tariff.demo ? ' (DEMO)' : x.tariff.reviewedBy ? '' : ` (${t('data.tariffs.unreviewed')})`}` }));
+}
+
+/** One figure per month (or one average for all), as the customer remembers it: money or kWh. */
+function QuickBills({ s, update, docs, uid }: { s: Survey; update: (p: Partial<Survey>) => void; docs: TariffDoc[]; uid: string }) {
+  const months = last12Months(localDate(new Date()));
+  const [unit, setUnit] = useState<QuickUnit>('vnd');
+  const [vals, setVals] = useState<Array<number | null>>(() => Array(12).fill(null));
+  const [avg, setAvg] = useState<number | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const doc = docs.find((d) => d.id === s.tariffId);
+  const apply = () => {
+    if (!doc) { setMsg(t('survey.quick.needTariff')); return; }
+    const bills = quickBills({ today: localDate(new Date()), unit, values: vals, tariff: doc.tariff as Tariff, tariffId: s.tariffId, uid, now: new Date().toISOString(), newId: uuid });
+    if (!bills.length) { setMsg(t('survey.quick.empty')); return; }
+    update({ bills: [...s.bills.filter((b) => !b.estimate), ...bills] });
+    setMsg(t('survey.quick.done', { n: bills.length }));
+  };
+  return (
+    <div className="card quick">
+      <h3>{t('survey.quick.title')}</h3>
+      <p className="muted">{t('survey.quick.hint')}</p>
+      <div className="row">
+        <Select label={t('survey.quick.unit')} value={unit} onChange={setUnit} options={[{ value: 'vnd' as const, label: t('survey.quick.unit.vnd') }, { value: 'kwh' as const, label: t('survey.quick.unit.kwh') }]} />
+        <NumberInput label={t('survey.quick.avg')} min={0} value={avg} onChange={setAvg} />
+        <button disabled={avg === null} onClick={() => setVals(Array(12).fill(avg))}>{t('survey.quick.fillAll')}</button>
+      </div>
+      <div className="grid-months">
+        {months.map((m, i) => <NumberInput key={m.start} label={m.label} min={0} value={vals[i] ?? null} onChange={(v) => setVals(vals.map((x, k) => (k === i ? v : x)))} />)}
+      </div>
+      <button className="primary" onClick={apply}>{t('survey.quick.apply')}</button>
+      {msg && <p className="muted" role="status">{msg}</p>}
+    </div>
+  );
 }

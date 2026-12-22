@@ -18,6 +18,8 @@ export interface BillEntry {
   ocrConfidence: number | null;
   confirmedBy: string | null;
   confirmedAt: string | null;
+  /** Set when the figure is an estimate (quick entry), e.g. kWh worked out from the monthly bill amount. */
+  estimate?: string | null;
 }
 
 export interface SiteInfo { address: string; mapsUrl: string; lat: number | null; lon: number | null; gpsAccuracyM: number | null; gpsCapturedAt: string | null; buildingType: string; phase: 1 | 3 | null;
@@ -158,6 +160,8 @@ export function buildEngineInput(p: BuildInputParams): { input: EngineInput; ass
     `Contingency ${p.finance.contingencyPct}% of pre-tax cost.`,
   ];
   if (assumption) assumptions.push(assumption);
+  const est = p.survey.bills.find((b) => b.estimate)?.estimate;
+  if (est) assumptions.push(`Consumption entered quickly, not from each bill: ${est} Check against the customer's bills before signing.`);
   return {
     input: {
       asOfDate: p.asOfDate, planes: p.survey.roofPlanes,
