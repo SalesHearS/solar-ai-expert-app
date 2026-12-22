@@ -4,6 +4,7 @@ import { App } from '../../src/ui/App';
 import { LocalStore } from '../../src/data/store';
 
 function renderApp() {
+  localStorage.setItem('sae.locale', 'en');
   const store = new LocalStore('it', null);
   const user = userEvent.setup();
   render(<App store={store} clock={() => new Date().toISOString()} />);
@@ -270,4 +271,16 @@ describe('DEMO app flows (jsdom)', () => {
     await user.click(screen.getByRole('button', { name: 'Sync documents' }));
     expect(await screen.findByText(/Uploaded 0, already synced 1/)).toBeInTheDocument();
   }, 30_000);
+  it('Vietnamese by default for a new device; the switch changes the language and is remembered', async () => {
+    localStorage.removeItem('sae.locale');
+    const user = userEvent.setup();
+    render(<App store={new LocalStore('it-vi', null)} clock={() => new Date().toISOString()} />);
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Demo Sales An/ }));
+    expect(await screen.findByRole('link', { name: 'Khách hàng' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Phễu bán hàng' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'English' }));
+    expect(await screen.findByRole('link', { name: 'Leads' })).toBeInTheDocument();
+    expect(localStorage.getItem('sae.locale')).toBe('en');
+  });
 });

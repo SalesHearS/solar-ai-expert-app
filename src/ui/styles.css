@@ -102,3 +102,8 @@ table.sens.funnel td:first-child { white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
 .table-wrap table { min-width: 640px; }
 .table-wrap td { vertical-align: top; }
+.lang { display: inline-flex; gap: 4px; align-items: center; }
+.lang button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.22); font-weight: 600; }
+main > .lang button { border: 1px solid var(--green-2); color: var(--green); background: #fff; }
+main > .lang button[aria-pressed='true'] { background: var(--green-2); color: #fff; }
+main > .lang { margin-bottom: 12px; }

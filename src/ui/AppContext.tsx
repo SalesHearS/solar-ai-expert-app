@@ -8,3 +8,6 @@ export function useApp(): AppCtx {
   if (!c) throw new Error('AppContext missing');
   return c;
 }
+
+/** Setter for the active language; changing it re-renders the app. */
+export const LocaleContext = createContext<(l: import('../i18n').Locale) => void>(() => undefined);

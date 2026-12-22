@@ -4,6 +4,9 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+// English UI for these flows (Vietnamese is the app default; the Vietnamese tour sets it explicitly).
+test.beforeEach(async ({ page }, info) => { if (!info.title.startsWith('Vietnamese')) await page.addInitScript(() => localStorage.setItem('sae.locale', 'en')); });
+
 function watch(page: Page): string[] {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -91,5 +94,28 @@ test('sales tour: inbox, pipeline and tasks as a sales rep', async ({ page }) =>
   await page.getByRole('link', { name: 'Approvals', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await shot(page, '26-cfo-approvals');
+  expect(errors).toEqual([]);
+});
+
+test('Vietnamese tour: default language, key pages fit the screen', async ({ page }) => {
+  const errors = watch(page);
+  await page.addInitScript(() => localStorage.removeItem('sae.locale'));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
+  await shot(page, '30-vi-sign-in');
+  await page.getByRole('button', { name: /Demo Manager/ }).click();
+  await page.getByRole('link', { name: 'Tổng quan' }).click();
+  await page.getByRole('button', { name: 'Nạp dữ liệu mẫu' }).click();
+  await expect(page.getByText('1 thắng · 1 mất')).toBeVisible({ timeout: 30000 });
+  await shot(page, '31-vi-dashboard');
+  for (const [link, name] of [['Hộp việc', '32-vi-inbox'], ['Phễu bán hàng', '33-vi-pipeline'], ['Công việc', '34-vi-tasks']] as const) {
+    await page.getByRole('link', { name: link, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await shot(page, name);
+  }
+  await page.getByRole('link', { name: 'Khách hàng', exact: true }).click();
+  await page.locator('main a[href*="/leads/"]:not([href$="/new"])').first().click();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ (Drive / OneDrive)' })).toBeVisible();
+  await shot(page, '35-vi-lead-detail');
   expect(errors).toEqual([]);
 });

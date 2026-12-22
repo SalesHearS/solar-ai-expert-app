@@ -452,5 +452,10 @@ export const en = {
   'move.button': 'Move work',
   'move.done': 'Moved {leads} lead(s) and {tasks} task(s); {frozen} frozen item(s) left in place.',
   'quote.downloadDxf': 'Layout (DXF)',
+  'quote.openCustomer': 'Open customer PDF',
+  'quote.openInternal': 'Open internal PDF',
+  'quote.validUntil': 'valid until',
+  'quote.pricebook': 'pricebook',
+  'app.language': 'Language',
 } as const;
 export type MessageKey = keyof typeof en;

@@ -7,24 +7,28 @@ import fontkit from '@pdf-lib/fontkit';
 import type { QuoteVersion } from './quote';
 import type { RoofPlaneInput } from '../engine/roof';
 import type { Rect } from '../engine/geometry';
+import { renderCustomerPdf, type PdfLocale } from './pdfCustomer';
+export type { PdfLocale } from './pdfCustomer';
 
 export interface PdfFonts { regular: Uint8Array; bold: Uint8Array }
 export type PdfEdition = 'customer' | 'internal';
 
-const A4: [number, number] = [595.28, 841.89];
-const M = 40;
+export const A4: [number, number] = [595.28, 841.89];
+export const M = 40;
 
 const vnd = (v: number) => `${Math.round(v).toLocaleString('en-US')} VND`;
 const kwh = (v: number) => `${Math.round(v).toLocaleString('en-US')} kWh`;
 const pct = (v: number | null) => (v === null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
 const yrs = (v: number | null) => (v === null ? 'not within period' : `${v.toFixed(1)} years`);
 
-class Writer {
+export class Writer {
   page!: PDFPage;
   y = 0;
-  constructor(private doc: PDFDocument, private font: PDFFont, private bold: PDFFont, private footer: string, private watermark: string | null) { this.newPage(); }
+  pages = 0;
+  constructor(private doc: PDFDocument, readonly font: PDFFont, readonly bold: PDFFont, private footer: string, private watermark: string | null) { this.newPage(); }
   newPage() {
     this.page = this.doc.addPage(A4);
+    this.pages++;
     this.y = A4[1] - M;
     if (this.watermark) this.page.drawText(this.watermark, { x: 90, y: 380, size: 54, font: this.bold, color: rgb(0.85, 0.2, 0.2), opacity: 0.18, rotate: degrees(35) });
     this.page.drawText(this.footer, { x: M, y: 20, size: 7, font: this.font, color: rgb(0.4, 0.4, 0.4) });
@@ -68,7 +72,7 @@ class Writer {
   }
   gap(h = 6) { this.y -= h; }
   /** Plan view of a roof plane with obstacles and module placements, scaled into a box. */
-  roofLayout(plane: RoofPlaneInput, placements: readonly Rect[]) {
+  roofLayout(plane: RoofPlaneInput, placements: readonly Rect[], caption?: string) {
     const g = plane.geometry;
     const pts = g.kind === 'rect' ? [{ x: 0, y: 0 }, { x: g.lengthM, y: 0 }, { x: g.lengthM, y: g.widthM }, { x: 0, y: g.widthM }] : g.points;
     const maxX = Math.max(1, ...pts.map((p) => p.x));
@@ -90,17 +94,17 @@ class Writer {
     plane.obstacles.forEach((o) => box(o, [0.97, 0.84, 0.85]));
     placements.forEach((r) => box(r, [0.12, 0.31, 0.47]));
     this.y = y0 - 4;
-    this.text(`${plane.label}: ${placements.length} modules on ${maxX.toFixed(1)} × ${maxY.toFixed(1)} m (pink = obstacle, cream = walkway). Preliminary layout, not an engineered drawing.`, { size: 7 });
+    this.text(caption ?? `${plane.label}: ${placements.length} modules on ${maxX.toFixed(1)} × ${maxY.toFixed(1)} m (pink = obstacle, cream = walkway). Preliminary layout, not an engineered drawing.`, { size: 7 });
   }
   /** Monthly PV (orange) vs load (grey) bars. */
-  monthlyBars(pv: readonly number[], load: readonly number[]) {
+  monthlyBars(pv: readonly number[], load: readonly number[], labels?: { months: string[]; caption: (peak: number) => string }) {
     const H = 70;
     const W = 360;
     this.ensure(H + 22);
     const max = Math.max(1, ...pv, ...load);
     const bw = W / 12;
     const base = this.y - H;
-    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const names = labels?.months ?? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     for (let m = 0; m < 12; m++) {
       const x = M + 6 + m * bw;
       this.page.drawRectangle({ x: x + 2, y: base, width: bw / 2 - 2, height: ((load[m] ?? 0) / max) * H, color: rgb(0.68, 0.71, 0.74) });
@@ -108,11 +112,12 @@ class Writer {
       this.page.drawText(names[m]!, { x: x + 4, y: base - 9, size: 6, font: this.font, color: rgb(0.36, 0.4, 0.42) });
     }
     this.y = base - 12;
-    this.text(`Monthly PV production (orange) vs load (grey); peak ${Math.round(max).toLocaleString('en-US')} kWh.`, { size: 7 });
+    this.text(labels ? labels.caption(max) : `Monthly PV production (orange) vs load (grey); peak ${Math.round(max).toLocaleString('en-US')} kWh.`, { size: 7 });
   }
 }
 
-export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: PdfEdition = 'customer'): Promise<Uint8Array> {
+export async function renderQuotePdf(q: QuoteVersion, fonts: PdfFonts, edition: PdfEdition = 'customer', locale: PdfLocale = 'vi'): Promise<Uint8Array> {
+  if (edition === 'customer') return renderCustomerPdf(q, fonts, locale);
   const s = q.snapshot;
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);

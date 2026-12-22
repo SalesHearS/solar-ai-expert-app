@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter, MemoryRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { t } from '../i18n';
-import { AppContext, type AppCtx } from './AppContext';
+import { getLocale, initialLocale, setLocale, t, type Locale } from '../i18n';
+import { AppContext, LocaleContext, type AppCtx } from './AppContext';
 import { LocalStore, type DocStore } from '../data/store';
 import { SalesService, demoServerApi, type Session } from '../data/service';
 import { DEMO_TENANT, DEMO_USERS, seedDemo } from '../data/demoSeed';
@@ -31,7 +31,24 @@ const sess = {
   del: (k: string) => { try { sessionStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
-export function App({ store: injected, clock }: { store?: DocStore; clock?: () => string } = {}) {
+/** Language switch: re-renders the whole app in the chosen language and remembers it on this device. */
+export function LanguageSwitch({ onChange }: { onChange: (l: Locale) => void }) {
+  const cur = getLocale();
+  return (
+    <span className="lang" role="group" aria-label={t('app.language')}>
+      {(['vi', 'en'] as const).map((l) => (
+        <button key={l} type="button" aria-pressed={cur === l} onClick={() => { setLocale(l); onChange(l); }}>{l === 'vi' ? 'Tiếng Việt' : 'English'}</button>
+      ))}
+    </span>
+  );
+}
+
+export function App(props: { store?: DocStore; clock?: () => string } = {}) {
+  const [loc, setLoc] = useState<Locale>(() => { const l = initialLocale(); setLocale(l); return l; });
+  return <LocaleContext.Provider value={setLoc}><AppInner key={loc} {...props} /></LocaleContext.Provider>;
+}
+
+function AppInner({ store: injected, clock }: { store?: DocStore; clock?: () => string }) {
   if (firebaseEnabled && !injected) return <Suspense fallback={<p>{t('app.loading')}</p>}><FirebaseGate render={(ctx) => <Shell ctx={ctx} />} /></Suspense>;
   return <DemoApp store={injected} clock={clock} />;
 }
@@ -56,6 +73,7 @@ function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clo
         <div className="demo-banner">{t('app.demoBanner')}</div>
         <main>
           <h1>{t('app.name')}</h1>
+          <LocaleContext.Consumer>{(set) => <LanguageSwitch onChange={set} />}</LocaleContext.Consumer>
           <div className="card">
             <h2>{t('auth.title')}</h2>
             <p>{t('auth.demoIntro')}</p>
@@ -94,6 +112,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             {['engineer', 'cfo', 'manager', 'admin'].includes(r) && <NavLink to="/approvals">{t('nav.approvals')}</NavLink>}
             {['manager', 'admin'].includes(r) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
             <button onClick={ctx.signOut}>{t('nav.signOut')}</button>
+            <LocaleContext.Consumer>{(set) => <LanguageSwitch onChange={set} />}</LocaleContext.Consumer>
           </nav>
           <span className="who">{t('auth.signedInAs', { name: ctx.session.displayName, role: t(`role.${r}`) })}</span>
         </header>

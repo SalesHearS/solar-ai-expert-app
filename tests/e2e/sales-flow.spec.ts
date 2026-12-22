@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// English UI for these flows (Vietnamese is the app default; the Vietnamese tour sets it explicitly).
+test.beforeEach(async ({ page }, info) => { if (!info.title.startsWith('Vietnamese')) await page.addInitScript(() => localStorage.setItem('sae.locale', 'en')); });
+
 async function noHorizontalOverflow(page: Page) {
   const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
   expect(scroll, 'page must not scroll horizontally').toBeLessThanOrEqual(width + 1);
