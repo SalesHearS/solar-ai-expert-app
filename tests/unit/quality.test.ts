@@ -33,3 +33,26 @@ describe('quality: issues, corrective action, verification, feedback', () => {
     expect(k).toMatchObject({ feedbackCount: 2, avgScore: 4, satisfiedPct: 50, open: 0 });
   });
 });
+
+describe('suppliers and management review', () => {
+  it('evaluates a supplier with history, and blocks sales from doing it', async () => {
+    const { as } = await demoWorld();
+    await expect(as('demo-sales-1', 'sales').saveSupplierEvaluation({ id: null, name: 'X', category: 'equipment', scope: '', status: 'approved', scores: { quality: 5, delivery: 5, price: 5, documents: 5 }, note: '', next_review_local_date: '2027-06-01' })).rejects.toThrow(/Only the CFO/);
+    const cfo = as('demo-cfo', 'cfo');
+    await cfo.saveSupplierEvaluation({ id: null, name: 'Khung Thép A', category: 'installation', scope: 'khung mạ kẽm', status: 'conditional', scores: { quality: 4, delivery: 3, price: 4, documents: 2 }, note: 'thiếu CO/CQ', next_review_local_date: '2027-06-01' });
+    const s = (await cfo.listSuppliers())[0]!;
+    await cfo.saveSupplierEvaluation({ id: s.id, name: s.name, category: s.category, scope: s.scope, status: 'approved', scores: { quality: 4, delivery: 4, price: 4, documents: 4 }, note: 'đã bổ sung CO/CQ', next_review_local_date: '2027-12-01' });
+    const s2 = (await cfo.listSuppliers())[0]!;
+    expect(s2.status).toBe('approved');
+    expect(s2.history.map((h) => h.status)).toEqual(['conditional', 'approved']);
+  });
+  it('freezes figures in a management review and opens improvement items', async () => {
+    const { as } = await demoWorld();
+    const mgr = as('demo-manager', 'manager');
+    const r = await mgr.recordManagementReview({ held_on: '2026-12-22', attendees: 'Anh Cường, CFO, CSMO', conclusions: 'Pipeline small; tariffs still unconfirmed.', actions: [{ title: 'CFO confirms EVN tariffs', owner_uid: 'demo-cfo', due_local_date: '2026-12-26' }, { title: '', owner_uid: 'demo-cfo', due_local_date: '2026-12-26' }] });
+    expect(r.action_issue_ids).toHaveLength(1);
+    expect(r.inputs).toHaveProperty('satisfaction_avg');
+    expect((await mgr.listQualityIssues()).find((i) => i.id === r.action_issue_ids[0])!.kind).toBe('improvement');
+    await expect(as('demo-sales-1', 'sales').recordManagementReview({ held_on: '2026-12-22', attendees: 'x y z', conclusions: 'long enough text', actions: [] })).rejects.toThrow(/Only managers/);
+  });
+});

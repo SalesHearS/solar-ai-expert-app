@@ -317,6 +317,21 @@ service cloud.firestore {
           && request.resource.data.history.size() > resource.data.history.size();
         allow delete: if false;
       }
+      // Supplier register with evaluations (history append-only).
+      match /suppliers/{supplierId} {
+        allow read: if isMember(t);
+        allow create: if hasRole(t, ['cfo', 'engineer', 'manager', 'admin']) && stampedCreate(t) && request.resource.data.id == supplierId;
+        allow update: if hasRole(t, ['cfo', 'engineer', 'manager', 'admin']) && stampedUpdate()
+          && request.resource.data.history.size() > resource.data.history.size();
+        allow delete: if false;
+      }
+      // Management review records: written once, never changed.
+      match /management_reviews/{reviewId} {
+        allow read: if isMember(t);
+        allow create: if hasRole(t, ['manager', 'admin', 'cfo']) && request.resource.data.tenant_id == t
+          && request.resource.data.created_by == uid() && request.resource.data.id == reviewId;
+        allow update, delete: if false;
+      }
       // Customer satisfaction feedback: one immutable record per entry.
       match /customer_feedback/{feedbackId} {
         allow read: if isMember(t);

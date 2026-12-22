@@ -6,6 +6,7 @@ import { useAsync } from '../useAsync';
 import { ErrorBox, Select, TextInput } from '../components';
 import { fmtDateTime } from '../format';
 import { localDate, addDays } from '../../engine/time';
+import { SuppliersSection, ReviewsSection } from '../QualityExtras';
 import { ACTION_DAYS, canRecordAction, canVerify, overdue, qualityKpis, type QualityIssue, type QualityKind, type QualitySeverity } from '../../domain/quality';
 
 /** Quality: complaints, nonconformities and improvements, each with root cause, corrective action and verification. */
@@ -16,6 +17,7 @@ export function QualityPage() {
   const members = useAsync(() => service.listMembers(), [service]);
   const [err, setErr] = useState<unknown>(null);
   const [filter, setFilter] = useState<'open' | 'all'>('open');
+  const [tab, setTab] = useState<'issues' | 'suppliers' | 'reviews'>('issues');
   const today = localDate(new Date().toISOString());
   const k = issues.data && feedback.data ? qualityKpis(issues.data, feedback.data, today) : null;
   const name = (uid: string | null) => (uid ? members.data?.find((m) => m.uid === uid)?.display_name ?? uid : '—');
@@ -33,8 +35,13 @@ export function QualityPage() {
           <div className="tile card"><span className="muted">{t('quality.kpi.satisfaction')}</span><strong>{k.avgScore === null ? '—' : `${k.avgScore}/5`}</strong><span className="muted">{k.satisfiedPct === null ? t('quality.kpi.noFeedback') : t('quality.kpi.satisfied', { pct: k.satisfiedPct, n: k.feedbackCount })}</span></div>
         </div>
       )}
-      <RaiseIssue onDone={() => issues.reload()} />
-      <div className="card">
+      <div className="tabs" role="tablist">
+        {(['issues', 'suppliers', 'reviews'] as const).map((x) => <button key={x} role="tab" aria-selected={tab === x} className={tab === x ? 'primary' : ''} onClick={() => setTab(x)}>{t(`quality.tab.${x}`)}</button>)}
+      </div>
+      {tab === 'suppliers' && <SuppliersSection />}
+      {tab === 'reviews' && <ReviewsSection />}
+      {tab === 'issues' && <RaiseIssue onDone={() => issues.reload()} />}
+      {tab === 'issues' && <div className="card">
         <div className="row">
           <h2>{t('quality.list')}</h2>
           <Select label={t('quality.show')} value={filter} onChange={setFilter} options={[{ value: 'open' as const, label: t('quality.show.open') }, { value: 'all' as const, label: t('quality.show.all') }]} />
@@ -52,7 +59,7 @@ export function QualityPage() {
             <ActionForms issue={i} uid={session.uid} isManager={['manager', 'admin'].includes(session.role)} run={run} />
           </li>
         ))}</ul>
-      </div>
+      </div>}
     </>
   );
 }

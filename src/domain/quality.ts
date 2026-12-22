@@ -94,3 +94,56 @@ export function qualityKpis(issues: QualityIssue[], feedback: CustomerFeedback[]
     satisfiedPct: scores.length ? Math.round((scores.filter((s) => s >= 4).length / scores.length) * 100) : null,
   };
 }
+
+// ---------- external providers (ISO 9001 8.4 / IATF 16949 8.4.2.4 supplier monitoring) ----------
+export type SupplierCategory = 'equipment' | 'installation' | 'logistics' | 'other';
+export type SupplierStatus = 'approved' | 'conditional' | 'blocked';
+export interface SupplierScores { quality: number; delivery: number; price: number; documents: number }
+export interface Supplier {
+  id: string;
+  tenant_id: string;
+  name: string;
+  category: SupplierCategory;
+  scope: string;
+  status: SupplierStatus;
+  scores: SupplierScores;
+  note: string;
+  evaluated_at: string;
+  evaluated_by: string;
+  next_review_local_date: string;
+  history: Array<{ at: string; by: string; status: SupplierStatus; scores: SupplierScores; note: string }>;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+  schema_version: number;
+}
+
+/** Average of the four 1–5 scores; ≥ 4 suggests approved, ≥ 3 conditional, below that blocked. */
+export function supplierRating(s: SupplierScores): { avg: number; suggested: SupplierStatus } {
+  const avg = Math.round(((s.quality + s.delivery + s.price + s.documents) / 4) * 10) / 10;
+  return { avg, suggested: avg >= 4 ? 'approved' : avg >= 3 ? 'conditional' : 'blocked' };
+}
+
+export function validateSupplier(p: { name: string; category: string; status: string; scores: SupplierScores; next_review_local_date: string }): string | null {
+  if (p.name.trim().length < 2) return 'Give the supplier name.';
+  if (!['equipment', 'installation', 'logistics', 'other'].includes(p.category)) return 'Choose a category.';
+  if (!['approved', 'conditional', 'blocked'].includes(p.status)) return 'Choose a status.';
+  if (Object.values(p.scores).some((v) => !(Number.isInteger(v) && v >= 1 && v <= 5))) return 'Each score is 1 to 5.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.next_review_local_date)) return 'Give the next review date.';
+  return null;
+}
+
+// ---------- management review (ISO 9001 9.3 / IATF 16949 9.3.2.1) ----------
+export interface ManagementReview {
+  id: string;
+  tenant_id: string;
+  held_on: string;
+  attendees: string;
+  /** Figures at the time of the review, frozen. */
+  inputs: Record<string, number | string | null>;
+  conclusions: string;
+  action_issue_ids: string[];
+  created_at: string;
+  created_by: string;
+}

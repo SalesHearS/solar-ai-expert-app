@@ -10,13 +10,13 @@ import { validatePolicy, type CommercialCheck, type CommercialPolicy } from '../
 
 export interface ApprovalRecord { id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null; policy_check?: CommercialCheck; discount_vnd?: number; discount_reason?: string | null }
 import type { PdfFonts } from '../domain/pdf';
-import { bucketByDue, openTask } from '../domain/crm';
+import { bucketByDue, computeKpis, openTask } from '../domain/crm';
 import { nextActions, STALE_DAYS, teamAttention, tomorrow, type NextAction, type RepAttention } from '../domain/actions';
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { importFileSchema, leadFields, sizingNote } from '../domain/projectImport';
-import { QualityError, canRecordAction, canVerify, validateNewIssue, type CustomerFeedback, type QualityIssue, type QualityKind, type QualitySeverity } from '../domain/quality';
-import { DEFAULT_GRID_FACTOR, validGridFactor, type GridFactor } from '../domain/esg';
+import { QualityError, canRecordAction, canVerify, qualityKpis, validateNewIssue, validateSupplier, type CustomerFeedback, type ManagementReview, type QualityIssue, type QualityKind, type QualitySeverity, type Supplier, type SupplierCategory, type SupplierScores, type SupplierStatus } from '../domain/quality';
+import { DEFAULT_GRID_FACTOR, portfolioEsg, validGridFactor, type GridFactor } from '../domain/esg';
 import { installFileSchema, validTiers, type InstallPriceDoc, type InstallTier } from '../domain/installPrices';
 import { findDuplicates } from '../domain/dedup';
 import { followupsToSuppress, planDue, rebaseRoutine, snooze, type FollowupChoice } from '../domain/followup';
@@ -998,6 +998,58 @@ export class SalesService {
     await this.store.create(`${this.tp}/customer_feedback/${f.id}`, f);
     if (this.session.role !== 'cfo') await this.addActivity(leadId, 'note', `Customer satisfaction ${score}/5${f.comment ? `: ${f.comment}` : ''}`, false);
     return f;
+  }
+
+  // ---------- suppliers ----------
+  async listSuppliers(): Promise<Supplier[]> { return (await this.store.list<Supplier>(`${this.tp}/suppliers`)).sort((a, b) => a.name.localeCompare(b.name)); }
+  async saveSupplierEvaluation(p: { id: string | null; name: string; category: SupplierCategory; scope: string; status: SupplierStatus; scores: SupplierScores; note: string; next_review_local_date: string }): Promise<void> {
+    if (!['cfo', 'engineer', 'manager', 'admin'].includes(this.session.role)) throw new QualityError('Only the CFO, engineers, managers or admins evaluate suppliers.');
+    const err = validateSupplier(p);
+    if (err) throw new QualityError(err);
+    const now = this.clock();
+    const entry = { at: now, by: this.session.uid, status: p.status, scores: { ...p.scores }, note: p.note.trim() };
+    if (p.id) {
+      const cur = await this.store.get<Supplier>(`${this.tp}/suppliers/${p.id}`);
+      if (!cur) throw new QualityError('Supplier not found.');
+      await this.store.update(`${this.tp}/suppliers/${p.id}`, { name: p.name.trim(), category: p.category, scope: p.scope.trim(), status: p.status, scores: entry.scores, note: entry.note, evaluated_at: now, evaluated_by: this.session.uid, next_review_local_date: p.next_review_local_date, history: [...cur.history, entry], ...this.stamp() });
+    } else {
+      const id = uuid();
+      const s: Supplier = { id, ...this.meta(), name: p.name.trim(), category: p.category, scope: p.scope.trim(), status: p.status, scores: entry.scores, note: entry.note, evaluated_at: now, evaluated_by: this.session.uid, next_review_local_date: p.next_review_local_date, history: [entry] };
+      await this.store.create(`${this.tp}/suppliers/${id}`, s);
+    }
+    await this.server.audit({ action: 'supplier.evaluate', entity: 'supplier', entity_id: p.id ?? p.name, after: { status: p.status, scores: p.scores } });
+  }
+
+  // ---------- management review ----------
+  async listManagementReviews(): Promise<ManagementReview[]> { return (await this.store.list<ManagementReview>(`${this.tp}/management_reviews`)).sort((a, b) => b.held_on.localeCompare(a.held_on)); }
+  /** Freeze today's figures, record conclusions, and open one improvement item per action line. */
+  async recordManagementReview(p: { held_on: string; attendees: string; conclusions: string; actions: Array<{ title: string; owner_uid: string; due_local_date: string }> }): Promise<ManagementReview> {
+    if (!['manager', 'admin', 'cfo'].includes(this.session.role)) throw new QualityError('Only managers, the CFO or admins record a management review.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.held_on)) throw new QualityError('Give the review date.');
+    if (p.attendees.trim().length < 3 || p.conclusions.trim().length < 10) throw new QualityError('Write who attended and the conclusions.');
+    const d = await this.crmData();
+    const k = computeKpis(d.leads, d.quotes, d.followups, d.tasks, this.clock());
+    const q = qualityKpis(await this.listQualityIssues(), await this.listFeedback(), this.clock().slice(0, 10));
+    const gf = await this.getGridFactor();
+    const esg = portfolioEsg(d.leads.flatMap((l) => { const h = d.quotes.get(l.id); return h?.latest_esg && !h.demo ? [{ ...h.latest_esg, won: l.status === 'won' }] : []; }), gf.factor);
+    const sup = await this.listSuppliers();
+    const inputs: ManagementReview['inputs'] = {
+      leads: k.leads, open_leads: k.open, won: k.won, lost: k.lost, win_rate_pct: k.winRatePct === null ? null : Math.round(k.winRatePct * 100),
+      quoted_value_vnd: k.quotedValueVnd, overdue_followups: k.overdueFollowups, overdue_tasks: k.overdueTasks,
+      quality_open: q.open, quality_overdue: q.overdue, complaints: q.complaints, quality_closed: q.closed, ineffective_actions: q.ineffective,
+      satisfaction_avg: q.avgScore, satisfied_pct: q.satisfiedPct, feedback_count: q.feedbackCount,
+      won_kwp: esg.won.kwp, won_tco2_per_year: esg.won.tCo2PerYear, quoted_tco2_per_year: esg.quoted.tCo2PerYear,
+      suppliers: sup.length, suppliers_blocked: sup.filter((s) => s.status === 'blocked').length, suppliers_review_due: sup.filter((s) => s.next_review_local_date < this.clock().slice(0, 10)).length,
+    };
+    const ids: string[] = [];
+    for (const a of p.actions.filter((x) => x.title.trim().length >= 3)) {
+      const i = await this.raiseQualityIssue({ kind: 'improvement', severity: 'medium', title: a.title, description: `Action from the management review of ${p.held_on}.`, lead_id: null, owner_uid: a.owner_uid, due_local_date: a.due_local_date });
+      ids.push(i.id);
+    }
+    const r: ManagementReview = { id: uuid(), tenant_id: this.session.tenantId, held_on: p.held_on, attendees: p.attendees.trim(), inputs, conclusions: p.conclusions.trim(), action_issue_ids: ids, created_at: this.clock(), created_by: this.session.uid };
+    await this.store.create(`${this.tp}/management_reviews/${r.id}`, r);
+    await this.server.audit({ action: 'quality.management_review', entity: 'management_review', entity_id: r.id, after: { actions: ids.length } });
+    return r;
   }
 
   // ---------- installation price list ----------
