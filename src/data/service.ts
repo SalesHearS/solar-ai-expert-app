@@ -11,6 +11,7 @@ import { validatePolicy, type CommercialCheck, type CommercialPolicy } from '../
 export interface ApprovalRecord { id: string; kind: string; status: string; report_id: string; quote_id: string; version: number; requested_at: string; decided_by: string | null; decision_note: string | null; policy_check?: CommercialCheck; discount_vnd?: number; discount_reason?: string | null }
 import type { PdfFonts } from '../domain/pdf';
 import { bucketByDue, openTask } from '../domain/crm';
+import { nextActions, STALE_DAYS, teamAttention, tomorrow, type NextAction, type RepAttention } from '../domain/actions';
 import { appeal as appealCase, assignReviewer, closeCase, decide, isActiveDispute, openDispute, type Dispute, type DisputeOutcome } from '../domain/disputes';
 import { leadInputSchema, normalizedFields, transition, type LeadInput } from '../domain/leads';
 import { findDuplicates } from '../domain/dedup';
@@ -243,6 +244,36 @@ export class SalesService {
     await this.server.audit({ action: 'followup.schedule', entity: 'followup', entity_id: id, after: f });
     return f;
   }
+  /** Removes a manual step: when a lead has no scheduled follow-up, book the routine 3-day call-back. */
+  private async ensureNextStep(leadId: string, note: string): Promise<Followup | null> {
+    const existing = await this.store.list<Followup>(`${this.tp}/leads/${leadId}/followups`);
+    if (existing.some((f) => f.status === 'scheduled')) return null;
+    const lead = await this.getLead(leadId);
+    if (!lead || ['won', 'lost', 'disqualified'].includes(lead.status)) return null;
+    return this.scheduleFollowup(leadId, { kind: 'routine', offsetDays: 3 }, note);
+  }
+
+  /** My action list for today: one most-urgent action per open lead I own. */
+  async myNextActions(): Promise<NextAction[]> {
+    const d = await this.crmData();
+    return nextActions(d.leads.filter((l) => l.owner_uid === this.session.uid), d.followupsByLead, this.clock());
+  }
+  /** Team lead (manager/CSMO, admin, CFO): which reps need help first, and why. */
+  async teamAttention(): Promise<RepAttention[]> {
+    if (!['manager', 'admin', 'cfo'].includes(this.session.role)) throw new Error('Only managers see the team view.');
+    const d = await this.crmData();
+    return teamAttention(d.members, d.leads, d.followupsByLead, d.tasks, this.clock());
+  }
+  /** One tap for the team lead: give a rep a task listing every open lead of theirs that has no next step or is overdue. */
+  async nudgeRep(uid: string): Promise<Task | null> {
+    if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can nudge a rep.');
+    const d = await this.crmData();
+    const acts = nextActions(d.leads.filter((l) => l.owner_uid === uid), d.followupsByLead, this.clock()).filter((a) => a.kind !== 'followup_today');
+    if (acts.length === 0) return null;
+    const label: Record<string, string> = { followup_overdue: 'overdue follow-up', quoted_no_next_step: 'quoted, no next step', no_next_step: 'no next step', stale: `no update for ${STALE_DAYS}+ days` };
+    return this.createTask({ title: `Update next steps for ${acts.length} customer(s)`, assignee_uid: uid, due_local_date: tomorrow(this.clock()), priority: 'high', lead_id: null, checklist: acts.slice(0, 20).map((a) => `${a.lead_name}: ${label[a.kind]}`) });
+  }
+
   async completeFollowup(leadId: string, id: string, outcome: string): Promise<void> {
     await this.store.update(`${this.tp}/leads/${leadId}/followups/${id}`, { status: 'done', note: outcome, ...this.stamp() });
     await this.addActivity(leadId, 'followup_done', `Follow-up done: ${outcome}`, true);
@@ -295,6 +326,7 @@ export class SalesService {
     const qv = await this.server.issueQuote(leadId, validityDays, finance, discount);
     await this.advanceTo(leadId, 'quoted');
     await this.addActivity(leadId, 'quote_issued', `Quote ${qv.snapshot.report_id} issued (SHA-256 ${qv.content_hash.slice(0, 12)}…)`, true);
+    await this.ensureNextStep(leadId, `Auto: call back about quote ${qv.snapshot.report_id}`);
     return qv;
   }
   async listQuoteVersions(leadId: string): Promise<QuoteVersion[]> {

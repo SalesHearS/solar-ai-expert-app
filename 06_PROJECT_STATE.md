@@ -53,6 +53,11 @@ Last updated: 2026-12-22 02:00 (Asia/Ho_Chi_Minh), engine 1.1.0
   Within the CFO's max-discount / min-margin thresholds the commercial approval is recorded as approved by policy;
   outside them it waits for the CFO with reasons and a notification. No policy → every quote needs the CFO. The
   DEMO seed has clearly labelled DEMO thresholds (5 % / 10 %), not company policy. Hard cap: 50 % of any option.
+- Workflow automation (2026-12-22): issuing a quote books the 3-day call-back automatically when none is
+  scheduled; Inbox opens with "To do today" (one most-urgent action per open customer: overdue call-back, call back
+  today, quoted with no call-back, no next step, no update for 7+ days) with one-tap book/move buttons; Dashboard has
+  a team view for the sales lead (CSMO = manager role; DEMO user "Demo CSMO") ranking reps by what is slipping, with
+  a one-tap Nudge that creates a high-priority task due tomorrow listing the customers to update.
 - Managers can move all open leads and tasks of one person to another active member (leave, departure);
   dispute-frozen and closed items stay; each move is audited and notified.
 - Each quote version exports the Balanced option's preliminary panel layout as an R12 DXF in metres (layers

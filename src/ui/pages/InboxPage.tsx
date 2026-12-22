@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { t } from '../../i18n';
+import { TodayCard } from '../WorkflowCards';
 import { useApp } from '../AppContext';
 import { useAsync } from '../useAsync';
 import { ErrorBox } from '../components';
@@ -33,6 +34,7 @@ export function InboxPage() {
   return (
     <>
       <h1>{t('inbox.title')}</h1>
+      <TodayCard />
       <ErrorBox error={inbox.error ?? err} />
       {d && (
         <>

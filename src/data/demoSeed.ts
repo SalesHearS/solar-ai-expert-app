@@ -15,6 +15,7 @@ export const DEMO_USERS: Array<{ uid: string; role: Role; name: string }> = [
   { uid: 'demo-engineer', role: 'engineer', name: 'Demo Engineer' },
   { uid: 'demo-cfo', role: 'cfo', name: 'Demo CFO' },
   { uid: 'demo-manager', role: 'manager', name: 'Demo Manager' },
+  { uid: 'demo-csmo', role: 'manager', name: 'Demo CSMO (Sales & Marketing lead)' },
   { uid: 'demo-admin', role: 'admin', name: 'Demo Admin' },
 ];
 

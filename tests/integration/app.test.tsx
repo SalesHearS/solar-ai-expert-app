@@ -283,4 +283,15 @@ describe('DEMO app flows (jsdom)', () => {
     expect(await screen.findByRole('link', { name: 'Leads' })).toBeInTheDocument();
     expect(localStorage.getItem('sae.locale')).toBe('en');
   });
+  it('To do today: a new customer shows up with no next step, and one tap books the call-back', async () => {
+    const { user } = renderApp();
+    await signInAs(user, /Demo Sales An/);
+    await createLead(user, 'Tạ Văn Nhanh', '0977000444', true);
+    await screen.findByRole('heading', { name: /Tạ Văn Nhanh/ });
+    await user.click(screen.getAllByRole('link', { name: 'Inbox' })[0]!);
+    const card = (await screen.findByRole('heading', { name: /To do today/ })).closest('section')!;
+    await within(card as HTMLElement).findByText('No next step booked');
+    await user.click(within(card as HTMLElement).getByRole('button', { name: 'Book call-back in 3 days' }));
+    expect(await within(card as HTMLElement).findByText(/Nothing waiting/)).toBeInTheDocument();
+  }, 30_000);
 });

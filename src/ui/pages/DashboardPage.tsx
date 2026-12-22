@@ -7,6 +7,7 @@ import { statusLabel, vnd, vndCompact } from '../format';
 import { computeKpis, kpisByRep } from '../../domain/crm';
 import { seedSamplePipeline } from '../../data/demoSeed';
 import { MoveWorkCard } from '../MoveWorkCard';
+import { TeamCard } from '../WorkflowCards';
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 
@@ -72,6 +73,7 @@ export function DashboardPage() {
           </div>
         </div>
       )}
+      <TeamCard />
       <MoveWorkCard onDone={() => data.reload()} />
     </>
   );
