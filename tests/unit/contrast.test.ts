@@ -14,7 +14,7 @@ describe('colour contrast (WCAG 2.2 AA)', () => {
   it('text pairs reach 4.5:1', () => {
     const pairs: Array<[string, string, string]> = [
       ['body text', v('ink'), v('bg')], ['muted text on card', v('muted'), '#ffffff'], ['muted text on page', v('muted'), v('bg')],
-      ['links', v('green-2'), '#ffffff'], ['primary button', '#ffffff', v('green-2')], ['top bar', '#ffffff', v('green')],
+      ['links', v('green-2'), '#ffffff'], ['primary button', '#ffffff', v('green-2')], ['top bar', '#ffffff', v('brand')],
       ['danger', v('red'), '#ffffff'], ['warning badge', '#664d03', '#fff3cd'], ['ok badge', '#0f5132', '#d1e7dd'], ['error alert', '#842029', '#f8d7da'], ['info alert', '#055160', '#cff4fc'],
     ];
     for (const [name, a, b] of pairs) expect(ratio(a, b), name).toBeGreaterThanOrEqual(4.5);

@@ -7,6 +7,7 @@ import { FirestoreStore } from '../data/firestoreStore';
 import { SalesService } from '../data/service';
 import { ErrorBox } from './components';
 import { draftVault } from './offline';
+import { HearsWordmark } from './BrandLogo';
 
 /** Google sign-in gate for Firebase mode. Tenant and role are read from Firestore, never chosen by the client. */
 export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode }) {
@@ -21,7 +22,7 @@ export function FirebaseGate({ render }: { render: (ctx: AppCtx) => ReactNode })
   }
   return (
     <main>
-      <h1>{t('app.name')}</h1>
+      <h1 className="brand-title"><HearsWordmark height={40} className="brand-mark" /><span>{t('app.name')}</span></h1>
       <div className="card">
         <h2>{t('auth.title')}</h2>
         {state.kind === 'not_provisioned' && <div className="alert warn">{t('auth.notProvisioned', { email: state.email })}</div>}

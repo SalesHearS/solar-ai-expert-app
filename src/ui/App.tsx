@@ -24,6 +24,7 @@ import { QualityPage } from './pages/QualityPage';
 import { TeamPage } from './pages/TeamPage';
 import { AutoReminders } from './AutoReminders';
 import { IdleSignOut, SignInLog } from './IdleSignOut';
+import { HearsWordmark } from './BrandLogo';
 import { NAV_PATH, ROLE_NAV } from './roleNav';
 import { GuidePage, RoleGuide } from './RoleGuide';
 import type { MessageKey } from '../i18n';
@@ -79,7 +80,7 @@ function DemoApp({ store: injected, clock }: { store?: DocStore | undefined; clo
       <>
         <div className="demo-banner">{t('app.demoBanner')}</div>
         <main>
-          <h1>{t('app.name')}</h1>
+          <h1 className="brand-title"><HearsWordmark height={40} className="brand-mark" /><span>{t('app.name')}</span></h1>
           <LocaleContext.Consumer>{(set) => <LanguageSwitch onChange={set} />}</LocaleContext.Consumer>
           <div className="card">
             <h2>{t('auth.title')}</h2>
@@ -109,7 +110,7 @@ function Shell({ ctx }: { ctx: AppCtx }) {
         {ctx.mode === 'firebase' && <IdleSignOut signOut={ctx.signOut} />}
         {ctx.mode === 'firebase' && <SignInLog />}
         <header className="topbar">
-          <span className="brand">{t('app.name')}</span>
+          <span className="brand"><HearsWordmark height={22} /><span className="brand-app">{t('app.name')}</span></span>
           <nav aria-label="Main">
             <RoleNav role={r} />
             <button onClick={ctx.signOut}>{t('nav.signOut')}</button>

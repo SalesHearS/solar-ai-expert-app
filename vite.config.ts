@@ -21,7 +21,7 @@ export default defineConfig({
         name: 'Solar AI Expert',
         short_name: 'SolarExpert',
         description: 'Rooftop PV survey, preliminary quotation and CRM for sales teams.',
-        theme_color: '#0f5132',
+        theme_color: '#d70000',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: pages ? pagesBase : '/',

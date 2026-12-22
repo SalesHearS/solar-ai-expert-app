@@ -1,6 +1,6 @@
 :root {
   --green: #0f5132; --green-2: #198754; --amber: #ffc107; --red: #b02a37; --ink: #1d2326; --muted: #5c666b;
-  --line: #d9dee1; --bg: #f5f7f8; --card: #fff; --focus: #0d6efd;
+  --brand: #d70000; --line: #d9dee1; --bg: #f5f7f8; --card: #fff; --focus: #0d6efd;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
   color: var(--ink); background: var(--bg); line-height: 1.45;
 }
@@ -11,8 +11,12 @@ h1 { font-size: 1.35rem; margin: 0.4rem 0 0.8rem; }
 h2 { font-size: 1.1rem; margin: 1rem 0 0.5rem; }
 h3 { font-size: 1rem; margin: 0.8rem 0 0.4rem; }
 .demo-banner { background: #fff3cd; color: #664d03; padding: 6px 12px; font-size: 0.85rem; text-align: center; border-bottom: 1px solid #ffe69c; }
-.topbar { background: var(--green); color: #fff; padding: 8px 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.topbar .brand { font-weight: 700; margin-right: auto; }
+.topbar { background: var(--brand); color: #fff; padding: 8px 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar .brand { font-weight: 700; margin-right: auto; display: inline-flex; align-items: center; gap: 10px; }
+.topbar .brand svg { display: block; color: #fff; }
+.topbar .brand-app { font-size: 0.9rem; opacity: 0.95; border-left: 1px solid rgba(255,255,255,0.5); padding-left: 10px; }
+.brand-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.brand-title .brand-mark { color: var(--brand); }
 .topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .topbar nav a, .topbar button { color: #fff; text-decoration: none; padding: 10px 10px; border-radius: 6px; min-height: 44px; display: inline-flex; align-items: center; background: transparent; border: 0; font: inherit; cursor: pointer; }
 .topbar nav a.active, .topbar nav a:hover { background: rgba(255,255,255,0.15); }
