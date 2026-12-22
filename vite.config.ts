@@ -14,7 +14,8 @@ export default defineConfig({
   plugins: [
     react(),
     !artifact && VitePWA({
-      registerType: 'prompt',
+      // autoUpdate: a new release replaces the old app on the next load (there is no in-app update prompt).
+      registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Solar AI Expert',
@@ -32,6 +33,9 @@ export default defineConfig({
         // (03_DATA_SECURITY: no offline PII caching without tested encryption).
         globPatterns: ['**/*.{js,css,html,svg}'],
         navigateFallbackDenylist: [/^\/__/],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         runtimeCaching: [],
       },
     }),
