@@ -32,6 +32,9 @@ describe('installation price list', () => {
     expect(r[1]).toMatchObject({ amountVnd: 1000, basis: 'cost', vat: 'excl' });
     const banded = lines.map((l) => (l.id === 'flush-labor' ? { ...l, tiers: [{ upToKwp: 20, vndPerKwp: 700 }, { upToKwp: null, vndPerKwp: 500 }] } : l));
     expect(installEstimate(banded, { mount: 'flush', frameLevel: null, safety: false }, 30)[0]).toMatchObject({ amountVnd: 15000, rangeVnd: null });
+    // "below 20 kWp": a 20 kWp system already takes the next band
+    expect(installEstimate(banded, { mount: 'flush', frameLevel: null, safety: false }, 20)[0]).toMatchObject({ amountVnd: 10000 });
+    expect(installEstimate(banded, { mount: 'flush', frameLevel: null, safety: false }, 19.9)[0]).toMatchObject({ amountVnd: 13930 });
   });
   it('applies a per-system amount only at its reference size', () => {
     const at = installEstimate(lines, { mount: 'frame', frameLevel: 'b', safety: true }, 40);
@@ -46,5 +49,12 @@ describe('installation price list', () => {
     expect(validTiers([{ upToKwp: 20, vndPerKwp: 900 }, { upToKwp: null, vndPerKwp: 500 }], l)).toMatch(/inside the range/);
     expect(validTiers([{ upToKwp: 20, vndPerKwp: 700 }], l)).toMatch(/last band/);
     expect(validTiers([{ upToKwp: 20, vndPerKwp: 700 }, { upToKwp: 10, vndPerKwp: 600 }, { upToKwp: null, vndPerKwp: 500 }], l)).toMatch(/increase/);
+  });
+  it('accepts size bands given in the file, per kWp', () => {
+    const f = { ...file, lines: [{ id: 'safety-kwp', group: 'safety', label_vi: 'An toàn', basis: 'unstated', vat: 'unstated', unit: 'vnd_per_kwp', min: 800, max: 1200, tiers: [{ upToKwp: 10, vndPerKwp: 1200 }, { upToKwp: 40, vndPerKwp: 950 }, { upToKwp: null, vndPerKwp: 800 }] }] };
+    const l = installFileSchema.parse(f).lines;
+    const at = (kwp: number) => installEstimate(l, { mount: 'flush', frameLevel: null, safety: true }, kwp)[0]!.amountVnd;
+    expect([at(5), at(10), at(39), at(40)]).toEqual([6000, 9500, 37050, 32000]);
+    expect(installFileSchema.safeParse({ ...f, lines: [{ ...f.lines[0], tiers: [{ upToKwp: 10, vndPerKwp: 5000 }, { upToKwp: null, vndPerKwp: 800 }] }] }).success).toBe(false);
   });
 });

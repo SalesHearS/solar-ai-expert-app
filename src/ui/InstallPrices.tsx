@@ -52,7 +52,7 @@ export function InstallPricesCard() {
               {l.tiers && <div>{t('install.tiers.set')}: {l.tiers.map((x) => `${x.upToKwp === null ? t('install.tiers.above') : t('install.tiers.upTo', { kwp: n(x.upToKwp) })} ${n(x.vndPerKwp)}`).join(' · ')}</div>}
               {l.note && <div className="muted">{l.note}</div>}
               <div className="muted">{l.source}{l.reviewed_by ? ` · ${t('data.tariffs.reviewedBy', { who: l.reviewed_by })}` : ''}</div>
-              {session.role === 'cfo' && l.amount === null && <TiersEditor line={l} onSave={(tiers) => run(() => service.setInstallTiers(l.id, tiers))} />}
+              {session.role === 'cfo' && l.amount === null && <TiersEditor key={l.updated_at} line={l} onSave={(tiers) => run(() => service.setInstallTiers(l.id, tiers))} />}
               {session.role === 'cfo' && !l.reviewed_by && <button onClick={() => run(() => service.reviewInstallPrice(l.id))}>{t('install.confirm')}</button>}
             </li>
           ))}</ul>
@@ -62,7 +62,7 @@ export function InstallPricesCard() {
         <label className="field">{t('install.import')}<input type="file" accept=".json,application/json" onChange={async (e) => {
           const f = e.target.files?.[0]; if (!f) return;
           e.target.value = '';
-          await run(async () => { let data: unknown; try { data = JSON.parse(await f.text()); } catch { throw new Error(t('install.import.bad')); } const r = await service.importInstallPrices(data); setNote(t('install.import.done', { added: r.added, kept: r.kept })); });
+          await run(async () => { let data: unknown; try { data = JSON.parse(await f.text()); } catch { throw new Error(t('install.import.bad')); } const r = await service.importInstallPrices(data); setNote(t('install.import.done', { added: r.added, updated: r.updated, kept: r.kept })); });
         }} /></label>
       )}
       {note && <p className="alert info" role="status">{note}</p>}

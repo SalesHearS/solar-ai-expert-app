@@ -163,10 +163,11 @@ describe('Spark plan: the sales flow with no server', () => {
     await expect(team.sy!.svc.reviewTariff('EVN-SH-2892-vat10')).rejects.toThrow(/Only the CFO/);
     const prices = { format: 'sae-install-prices-v1', source: 'test sheet', lines: [{ id: 'flush-labor', group: 'flush', label_vi: 'Nhân công', basis: 'cost', vat: 'incl', vat_rate: 0.08, unit: 'vnd_per_kwp', min: 500, max: 700 }] };
     await expect(team.sy!.svc.importInstallPrices(prices)).rejects.toThrow(/CFO or an admin/);
-    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 1, kept: 0 });
-    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 0, kept: 1 });
+    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 1, updated: 0, kept: 0 });
+    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 0, updated: 1, kept: 0 });
     await team.cfo!.svc.setInstallTiers('flush-labor', [{ upToKwp: 20, vndPerKwp: 700 }, { upToKwp: null, vndPerKwp: 500 }]);
     await team.cfo!.svc.reviewInstallPrice('flush-labor');
+    expect(await team.cfo!.svc.importInstallPrices(prices)).toEqual({ added: 0, updated: 0, kept: 1 });
     const seen = (await team.sy!.svc.listInstallPrices())[0]!;
     expect(seen.reviewed_by).toMatch(/nguyet/);
     expect(seen.tiers).toHaveLength(2);

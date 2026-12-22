@@ -17,6 +17,12 @@ export type InstallUnit = 'vnd_per_kwp' | 'vnd_per_system';
 
 const num = z.number().finite().nonnegative();
 
+/** Size bands for a range line: the first band whose upToKwp is above the system size applies ("below X kWp");
+ *  the last band has no upper size. Set in the source file or by the CFO. */
+export interface InstallTier { upToKwp: number | null; vndPerKwp: number }
+
+const tierSchema = z.object({ upToKwp: z.number().positive().nullable(), vndPerKwp: num });
+
 export const installLineSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{2,40}$/),
   group: z.enum(['flush', 'frame', 'safety']),
@@ -36,9 +42,12 @@ export const installLineSchema = z.object({
   /** System size the source quoted for, when it named one (kWp). */
   ref_kwp: z.number().positive().nullable().default(null),
   note: z.string().max(400).nullable().default(null),
+  /** Size bands given with the price (only for a range). */
+  tiers: z.array(tierSchema).min(1).max(10).nullable().default(null),
 }).refine((l) => (l.amount !== null) !== (l.min !== null && l.max !== null), { message: 'Give either amount or both min and max.' })
   .refine((l) => l.min === null || l.max === null || l.min <= l.max, { message: 'min must not exceed max.' })
-  .refine((l) => l.unit !== 'vnd_per_system' || l.ref_kwp !== null, { message: 'A per-system amount needs its reference system size (ref_kwp).' });
+  .refine((l) => l.unit !== 'vnd_per_system' || l.ref_kwp !== null, { message: 'A per-system amount needs its reference system size (ref_kwp).' })
+  .refine((l) => l.tiers === null || (l.amount === null && validTiers(l.tiers, l) === null), { message: 'Size bands are only for a range, and must be valid.' });
 
 export type InstallLine = z.infer<typeof installLineSchema>;
 
@@ -50,13 +59,11 @@ export const installFileSchema = z.object({
 
 export type InstallFile = z.infer<typeof installFileSchema>;
 
-/** Size breakpoints the CFO sets for a range line: the first tier whose upToKwp >= system size applies. */
-export interface InstallTier { upToKwp: number | null; vndPerKwp: number }
+
 
 export interface InstallPriceDoc extends InstallLine {
   tenant_id: string;
   source: string;
-  tiers: InstallTier[] | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
   created_by: string;
@@ -64,7 +71,7 @@ export interface InstallPriceDoc extends InstallLine {
   updated_at: string;
 }
 
-export function validTiers(tiers: InstallTier[], line: Pick<InstallLine, 'min' | 'max'>): string | null {
+export function validTiers(tiers: InstallTier[], line: { min: number | null; max: number | null }): string | null {
   if (!tiers.length) return 'Add at least one size band.';
   for (let i = 0; i < tiers.length; i++) {
     const t = tiers[i]!;
@@ -105,7 +112,7 @@ export function frameLevels(lines: InstallLine[]): Array<{ level: string; label:
 const SAME_SIZE = 0.05; // kWp: a system this close to the reference size counts as that size
 
 /** Work out each chosen line for a system of `kwp`. Never invents a breakpoint or a scaling rule. */
-export function installEstimate(docs: Array<InstallLine & Partial<Pick<InstallPriceDoc, 'tiers' | 'reviewed_by'>>>, choice: InstallChoice, kwp: number): InstallEstimateRow[] {
+export function installEstimate(docs: Array<InstallLine & Partial<Pick<InstallPriceDoc, 'reviewed_by'>>>, choice: InstallChoice, kwp: number): InstallEstimateRow[] {
   if (!(kwp > 0)) return [];
   const chosen = docs.filter((l) => (choice.mount === 'flush' ? l.group === 'flush' : l.group === 'frame' && l.level === choice.frameLevel) || (choice.safety && l.group === 'safety'));
   return chosen.map((l) => {
@@ -117,7 +124,7 @@ export function installEstimate(docs: Array<InstallLine & Partial<Pick<InstallPr
       return { ...base, amountVnd: l.amount, rangeVnd: null, note: null };
     }
     if (l.amount !== null) return { ...base, amountVnd: Math.round(l.amount * kwp), rangeVnd: null, note: refNote };
-    const tier = l.tiers?.length ? l.tiers.find((t) => t.upToKwp === null || kwp <= t.upToKwp) ?? null : null;
+    const tier = l.tiers?.length ? l.tiers.find((t) => t.upToKwp === null || kwp < t.upToKwp) ?? null : null;
     if (tier) return { ...base, amountVnd: Math.round(tier.vndPerKwp * kwp), rangeVnd: null, note: refNote };
     return { ...base, amountVnd: null, rangeVnd: [Math.round(l.min! * kwp), Math.round(l.max! * kwp)], note: { code: 'no_tiers' as const, refKwp: null } };
   });

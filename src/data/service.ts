@@ -823,21 +823,25 @@ export class SalesService {
 
   // ---------- installation price list ----------
   listInstallPrices(): Promise<InstallPriceDoc[]> { return this.store.list<InstallPriceDoc>(`${this.tp}/install_prices`); }
-  /** CFO/admin loads lines from a private price file. A line that already exists is kept as it is (re-import is safe). */
-  async importInstallPrices(file: unknown): Promise<{ added: number; kept: number }> {
+  /**
+   * CFO/admin loads lines from a private price file. A new line is added; a line the CFO has not confirmed is replaced
+   * by the file's version; a confirmed line is kept as it is (re-import is safe).
+   */
+  async importInstallPrices(file: unknown): Promise<{ added: number; updated: number; kept: number }> {
     if (!['cfo', 'admin'].includes(this.session.role)) throw new Error('Only the CFO or an admin can load installation prices.');
     const parsed = installFileSchema.safeParse(file);
     if (!parsed.success) throw new Error('This file is not a Solar AI Expert installation price file (format sae-install-prices-v1).');
-    const have = new Set((await this.listInstallPrices()).map((d) => d.id));
-    let added = 0; let kept = 0;
+    const have = new Map((await this.listInstallPrices()).map((d) => [d.id, d]));
+    let added = 0; let updated = 0; let kept = 0;
     for (const l of parsed.data.lines) {
-      if (have.has(l.id)) { kept++; continue; }
-      const doc: InstallPriceDoc = { ...l, tenant_id: this.session.tenantId, source: parsed.data.source, tiers: null, reviewed_by: null, reviewed_at: null, created_by: this.session.uid, created_at: this.clock(), updated_at: this.clock() };
+      const cur = have.get(l.id);
+      if (cur?.reviewed_by) { kept++; continue; }
+      const doc: InstallPriceDoc = { ...l, tenant_id: this.session.tenantId, source: parsed.data.source, reviewed_by: null, reviewed_at: null, created_by: cur?.created_by ?? this.session.uid, created_at: cur?.created_at ?? this.clock(), updated_at: this.clock() };
       await this.store.set(`${this.tp}/install_prices/${l.id}`, doc);
-      added++;
+      if (cur) updated++; else added++;
     }
-    await this.server.audit({ action: 'install_price.import', entity: 'install_price', entity_id: parsed.data.source, after: { added, kept } });
-    return { added, kept };
+    await this.server.audit({ action: 'install_price.import', entity: 'install_price', entity_id: parsed.data.source, after: { added, updated, kept } });
+    return { added, updated, kept };
   }
   /** The CFO sets size bands for a price the source gave as a range. Setting bands clears an earlier confirmation. */
   async setInstallTiers(id: string, tiers: InstallTier[]): Promise<void> {
