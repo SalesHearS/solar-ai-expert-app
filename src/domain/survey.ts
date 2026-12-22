@@ -160,6 +160,7 @@ export function buildEngineInput(p: BuildInputParams): { input: EngineInput; ass
     `Contingency ${p.finance.contingencyPct}% of pre-tax cost.`,
   ];
   if (assumption) assumptions.push(assumption);
+  if (p.survey.roofPlanes.some((r) => p.survey.yields[r.id]?.kind === 'nasa_power')) assumptions.push('Solar yield is a model estimate from NASA POWER long-term climate data at the site (not a site measurement); the engineer checks it before a contract is signed.');
   const est = p.survey.bills.find((b) => b.estimate)?.estimate;
   if (est) assumptions.push(`Consumption entered quickly, not from each bill: ${est} Check against the customer's bills before signing.`);
   return {

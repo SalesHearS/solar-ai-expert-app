@@ -21,7 +21,7 @@ describe('display-time translation of stored English text', () => {
   it('translates engine issues, keeping a roof label prefix', () => {
     setLocale('vi');
     expect(tx('Only 1 bill(s) provided; 12 are recommended. Missing months are estimated.')).toBe('Mới có 1 hóa đơn; nên có 12. Các tháng thiếu đang được ước tính.');
-    expect(tx('Roof 1: no PV yield source (PVGIS or sourced manual figure).')).toBe('Roof 1: chưa có nguồn sản lượng (PVGIS hoặc số nhập tay có nguồn).');
+    expect(tx('Roof 1: no PV yield source (PVGIS or sourced manual figure).')).toBe('Roof 1: chưa có sản lượng điện mặt trời (lấy từ dữ liệu nắng hoặc nhập tay có nguồn).');
     expect(tx('Mái sau: Tilt must be between 0° and 90°.')).toBe('Mái sau: Độ nghiêng phải từ 0° đến 90°.');
   });
 

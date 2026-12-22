@@ -54,9 +54,9 @@ const RULES: readonly Rule[] = [
   [/^Same design as Economy: it is both the fastest payback and the highest NPV\.$/, () => 'Trùng thiết kế với Tiết kiệm: vừa hoàn vốn nhanh nhất vừa có NPV cao nhất.'],
   [/^Same design as Balanced: the roof limits the system size\.$/, () => 'Trùng thiết kế với Cân bằng: diện tích mái giới hạn công suất.'],
 
-  [/^DEMO synthetic yield – not PVGIS$/, () => 'Sản lượng mẫu DEMO – không phải PVGIS'],
-  [/^NASA POWER monthly climatology .*Model estimate: check against PVGIS before signing\.$/, () => 'Ước tính từ dữ liệu khí hậu NASA POWER và mô hình mặt nghiêng (tổn thất hệ thống 14%, có tính nhiệt độ). Cần đối chiếu PVGIS trước khi ký hợp đồng.'],
-  [/^PVGIS PVcalc from the cached ([\d.]+)° grid: point ([\d.,]+) \((\d+) km away\), tilt and azimuth interpolated; (\d+)% system loss\.$/, (m) => `PVGIS từ lưới dữ liệu tải sẵn ${m[1]}°: điểm ${m[2]} (cách ${m[3]} km), nội suy theo độ nghiêng và hướng; tổn thất hệ thống ${m[4]}%.`],
+  [/^DEMO synthetic yield – not PVGIS$/, () => 'Sản lượng mẫu DEMO – không phải số liệu nắng thật'],
+  [/^NASA POWER monthly climatology .*Model estimate: check against PVGIS before signing\.$/, () => 'Sản lượng ước tính từ số liệu nắng nhiều năm của NASA tại vị trí công trình, đã trừ hao hụt hệ thống và nhiệt độ. Là số ước tính cho báo giá sơ bộ; kỹ sư kiểm tra lại trước khi ký hợp đồng.'],
+  [/^PVGIS PVcalc from the cached ([\d.]+)° grid: point ([\d.,]+) \((\d+) km away\), tilt and azimuth interpolated; (\d+)% system loss\.$/, (m) => `Số liệu nắng PVGIS của Ủy ban châu Âu (tải sẵn), điểm gần nhất cách ${m[3]} km, tính theo độ nghiêng và hướng mái; tổn thất hệ thống ${m[4]}%.`],
 
   // ── Engine: missing data
   [/^Electricity bill \(at least 1, 12 recommended\)$/, () => 'Hóa đơn điện (ít nhất 1, nên có 12)'],
@@ -87,7 +87,7 @@ const RULES: readonly Rule[] = [
   [/^No modules fit on this roof plane after setbacks and exclusions\.$/, () => 'Sau khi trừ khoảng lùi và vật cản, mái này không đặt được tấm nào.'],
   [/^Measurement source "(.+)" is not a confirmed physical measurement; capacity is preliminary until verified on site\.$/,
     (m) => `Cách đo "${m[1]}" chưa phải số đo thực tế; công suất chỉ là sơ bộ cho đến khi kiểm tra tại công trình.`],
-  [/^(.+): no PV yield source \(PVGIS or sourced manual figure\)\.$/, (m) => `${m[1]}: chưa có nguồn sản lượng (PVGIS hoặc số nhập tay có nguồn).`],
+  [/^(.+): no PV yield source \(PVGIS or sourced manual figure\)\.$/, (m) => `${m[1]}: chưa có sản lượng điện mặt trời (lấy từ dữ liệu nắng hoặc nhập tay có nguồn).`],
   [/^(.+): yield must be 12 non-negative monthly values\.$/, (m) => `${m[1]}: sản lượng phải có đủ 12 tháng, không âm.`],
   [/^At least one electricity bill is required\.$/, () => 'Cần ít nhất một hóa đơn điện.'],
   [/^Only (\d+) bill\(s\) provided; 12 are recommended\. Missing months are estimated\.$/, (m) => `Mới có ${m[1]} hóa đơn; nên có 12. Các tháng thiếu đang được ước tính.`],
