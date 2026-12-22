@@ -20,7 +20,13 @@ export const DEMO_USERS: Array<{ uid: string; role: Role; name: string }> = [
 ];
 
 export async function seedDemo(store: DocStore, now: string): Promise<void> {
-  if (await store.get(`tenants/${DEMO_TENANT}`)) return;
+  if (await store.get(`tenants/${DEMO_TENANT}`)) {
+    // Devices seeded by an older build get any DEMO users added since (e.g. Demo CSMO).
+    for (const u of DEMO_USERS) {
+      if (!(await store.get(`tenants/${DEMO_TENANT}/members/${u.uid}`))) await store.set(`tenants/${DEMO_TENANT}/members/${u.uid}`, { uid: u.uid, tenant_id: DEMO_TENANT, email: `${u.uid}@demo.invalid`, display_name: u.name, role: u.role, active: true } satisfies Member);
+    }
+    return;
+  }
   await store.set(`tenants/${DEMO_TENANT}`, { id: DEMO_TENANT, name: 'Demo Solar Co. (synthetic)', demo: true, created_at: now });
   for (const u of DEMO_USERS) {
     const m: Member = { uid: u.uid, tenant_id: DEMO_TENANT, email: `${u.uid}@demo.invalid`, display_name: u.name, role: u.role, active: true };
