@@ -15,7 +15,16 @@ async function signInAs(user: ReturnType<typeof userEvent.setup>, label: RegExp)
   await user.click(await screen.findByRole('button', { name: label }));
 }
 
+async function navTo(user: ReturnType<typeof userEvent.setup>, name: string): Promise<HTMLElement> {
+  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  const l = within(nav).queryByRole('link', { name });
+  if (l) return l;
+  await user.click(within(nav).getByRole('button', { name: 'More' }));
+  return within(nav).getByRole('link', { name });
+}
+
 async function createLead(user: ReturnType<typeof userEvent.setup>, name: string, phone: string, consent = true) {
+  await user.click(await navTo(user, 'Leads'));
   await user.click(await screen.findByRole('link', { name: 'New lead' }));
   await user.type(screen.getByLabelText(/Customer name/), name);
   await user.type(screen.getByLabelText(/^Phone/), phone);
@@ -34,6 +43,7 @@ describe('DEMO app flows (jsdom)', () => {
   it('validates lead input and creates a lead', async () => {
     const { user } = renderApp();
     await signInAs(user, /Demo Sales An/);
+    await user.click(await navTo(user, 'Leads'));
     await user.click(await screen.findByRole('link', { name: 'New lead' }));
     await user.click(screen.getByRole('button', { name: 'Create lead' }));
     expect(await screen.findByText(/Enter the customer name/)).toBeInTheDocument();
@@ -53,7 +63,7 @@ describe('DEMO app flows (jsdom)', () => {
     await signInAs(user, /Demo Sales An/);
     await createLead(user, 'Le Thi Cuc', '0901234567');
     await screen.findByRole('heading', { name: /Le Thi Cuc/ });
-    await user.click(screen.getByRole('link', { name: 'Leads' }));
+    await user.click(await navTo(user, 'Leads'));
     await createLead(user, 'Lê Thị Cúc', '+84 901 234 567');
     const alert = await screen.findByText('Possible duplicates');
     expect(within(alert.closest('div')!).getByText(/Same phone number/)).toBeInTheDocument();
@@ -79,7 +89,7 @@ describe('DEMO app flows (jsdom)', () => {
     await signInAs(user, /Demo Sales Binh/);
     // direct URL to another rep's lead is refused
     expect(await screen.findByText(/not found or not accessible/)).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Leads' }));
+    await user.click(await navTo(user, 'Leads'));
     expect(await screen.findByText(/No leads yet/)).toBeInTheDocument();
   });
 
@@ -153,13 +163,13 @@ describe('DEMO app flows (jsdom)', () => {
     await user.click(await screen.findByRole('button', { name: 'Load sample pipeline' }));
     expect(await screen.findByText('1 won · 1 lost', {}, { timeout: 15000 })).toBeInTheDocument();
     expect(screen.getByText('By sales rep')).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Pipeline' }));
+    await user.click(await navTo(user, 'Pipeline'));
     const won = await screen.findByRole('region', { name: 'Won' });
     expect(within(won).getByText(/Phạm Thu Trang/)).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Search/), 'khoa');
     await waitFor(() => expect(screen.queryByText(/Nguyễn Thị Hoa/)).not.toBeInTheDocument());
     expect(screen.getByText(/Trần Minh Khoa/)).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Audit log' }));
+    await user.click(await navTo(user, 'Audit log'));
     expect(await screen.findByText('Channel outbox (Telegram / Zalo)')).toBeInTheDocument();
     expect((await screen.findAllByText(/SIMULATED-telegram-project-chat/)).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Deliver pending now' }));
@@ -169,7 +179,7 @@ describe('DEMO app flows (jsdom)', () => {
   it('internal collaboration: assign a task, comment with @mention, hand over, inbox shows it', async () => {
     const { user } = renderApp();
     await signInAs(user, /Demo Manager/);
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }));
+    await user.click(await navTo(user, 'Tasks'));
     const form = (await screen.findByRole('heading', { name: 'New task' })).closest('form')!;
     await user.type(within(form).getByLabelText(/^Title/), 'Check inverter room');
     await user.selectOptions(within(form).getByLabelText('Assignee'), 'demo-sales-1');
@@ -178,9 +188,9 @@ describe('DEMO app flows (jsdom)', () => {
     expect(await screen.findByText('Check inverter room')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await signInAs(user, /Demo Sales An/);
-    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    await user.click(await navTo(user, 'Inbox'));
     expect(await screen.findByText(/Task assigned to you: “Check inverter room”/)).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Tasks' }));
+    await user.click(await navTo(user, 'Tasks'));
     await user.click(await screen.findByText(/Comments and hand-over/));
     await user.type(screen.getByLabelText(/^Comment/), 'Need access key, @Demo Manager');
     await user.click(screen.getByRole('button', { name: 'Post' }));
@@ -191,7 +201,7 @@ describe('DEMO app flows (jsdom)', () => {
     await waitFor(() => expect(screen.queryByText('Check inverter room')).not.toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await signInAs(user, /Demo Manager/);
-    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    await user.click(await navTo(user, 'Inbox'));
     expect(await screen.findByText(/You were mentioned on task “Check inverter room”/)).toBeInTheDocument();
     expect(screen.getByText(/Task handed over: “Check inverter room”/)).toBeInTheDocument();
   }, 30000);
@@ -288,7 +298,7 @@ describe('DEMO app flows (jsdom)', () => {
     await signInAs(user, /Demo Sales An/);
     await createLead(user, 'Tạ Văn Nhanh', '0977000444', true);
     await screen.findByRole('heading', { name: /Tạ Văn Nhanh/ });
-    await user.click(screen.getAllByRole('link', { name: 'Inbox' })[0]!);
+    await user.click(await navTo(user, 'Inbox'));
     const card = (await screen.findByRole('heading', { name: /To do today/ })).closest('section')!;
     await within(card as HTMLElement).findByText('No next step booked');
     await user.click(within(card as HTMLElement).getByRole('button', { name: 'Book call-back in 3 days' }));

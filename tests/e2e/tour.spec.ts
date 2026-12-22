@@ -3,6 +3,7 @@
  * and hard failures for console errors, uncaught page errors, horizontal overflow and small tap targets.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { navLink } from './nav';
 
 // English UI for these flows (Vietnamese is the app default; the Vietnamese tour sets it explicitly).
 test.beforeEach(async ({ page }, info) => { if (!info.title.startsWith('Vietnamese')) await page.addInitScript(() => localStorage.setItem('sae.locale', 'en')); });
@@ -32,19 +33,19 @@ test('manager tour: every page after loading the sample pipeline', async ({ page
   await page.goto('/');
   await shot(page, '00-sign-in');
   await page.getByRole('button', { name: /Demo Manager/ }).click();
-  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await (await navLink(page, 'Dashboard')).click();
   await page.getByRole('button', { name: 'Load sample pipeline' }).click();
   await expect(page.getByText('1 won · 1 lost')).toBeVisible({ timeout: 30000 });
   await shot(page, '01-dashboard');
   for (const [link, name, marker] of [['Inbox', '02-inbox', 'Tasks assigned to me'], ['Pipeline', '03-pipeline', 'Pipeline'], ['Leads', '04-leads', 'Trần Minh Khoa'], ['Follow-ups', '05-followups', null], ['Tasks', '06-tasks', 'Confirm roof structure photos'], ['Catalog & prices', '07-data', null], ['Approvals', '08-approvals', null], ['Disputes', '09a-disputes', null], ['Audit log', '09-audit', 'Channel outbox']] as const) {
-    const l = page.getByRole('link', { name: link, exact: true });
+    const l = await navLink(page, link);
     if ((await l.count()) === 0) continue;
     await l.click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     if (marker) await expect(page.locator('main').getByText(marker, { exact: false }).filter({ visible: true }).first()).toBeVisible();
     await shot(page, name);
   }
-  await page.getByRole('link', { name: 'Leads', exact: true }).click();
+  await (await navLink(page, 'Leads')).click();
   await page.getByRole('link', { name: /Nguyễn Thị Hoa/ }).first().click();
   await expect(page.getByRole('heading', { name: /Nguyễn Thị Hoa/ })).toBeVisible();
   await shot(page, '10-lead-detail');
@@ -65,21 +66,21 @@ test('sales tour: inbox, pipeline and tasks as a sales rep', async ({ page }) =>
   const errors = watch(page);
   await page.goto('/');
   await page.getByRole('button', { name: /Demo Manager/ }).click();
-  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await (await navLink(page, 'Dashboard')).click();
   await page.getByRole('button', { name: 'Load sample pipeline' }).click();
   await expect(page.getByText('1 won · 1 lost')).toBeVisible({ timeout: 30000 });
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: /Demo Sales An/ }).click();
   for (const [link, name] of [['Inbox', '20-sales-inbox'], ['Dashboard', '21-sales-dashboard'], ['Pipeline', '22-sales-pipeline'], ['Tasks', '23-sales-tasks']] as const) {
-    await page.getByRole('link', { name: link, exact: true }).click();
+    await (await navLink(page, link)).click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await shot(page, name);
   }
   // a sales rep sees only their own customers in the pipeline
-  await page.getByRole('link', { name: 'Pipeline', exact: true }).click();
+  await (await navLink(page, 'Pipeline')).click();
   await expect(page.getByText(/Hoàng Gia Bảo/)).toHaveCount(0);
   // documents: file a lead's notes to the simulated Drive
-  await page.getByRole('link', { name: 'Leads', exact: true }).click();
+  await (await navLink(page, 'Leads')).click();
   await page.locator('main a[href*="/leads/"]:not([href$="/new"])').first().click();
   await expect(page.getByRole('heading', { name: 'Documents (Drive / OneDrive)' })).toBeVisible();
   await page.getByRole('button', { name: 'Sync documents' }).click();
@@ -88,10 +89,10 @@ test('sales tour: inbox, pipeline and tasks as a sales rep', async ({ page }) =>
   // CFO: commercial policy and approvals
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: /Demo CFO/ }).click();
-  await page.getByRole('link', { name: 'Catalog & prices', exact: true }).click();
+  await (await navLink(page, 'Catalog & prices')).click();
   await expect(page.getByRole('heading', { name: 'Commercial approval policy (CFO)' })).toBeVisible();
   await shot(page, '25-cfo-policy');
-  await page.getByRole('link', { name: 'Approvals', exact: true }).click();
+  await (await navLink(page, 'Approvals')).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await shot(page, '26-cfo-approvals');
   expect(errors).toEqual([]);
@@ -104,16 +105,16 @@ test('Vietnamese tour: default language, key pages fit the screen', async ({ pag
   await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
   await shot(page, '30-vi-sign-in');
   await page.getByRole('button', { name: /Demo Manager/ }).click();
-  await page.getByRole('link', { name: 'Tổng quan' }).click();
+  await (await navLink(page, 'Tổng quan')).click();
   await page.getByRole('button', { name: 'Nạp dữ liệu mẫu' }).click();
   await expect(page.getByText('1 thắng · 1 mất')).toBeVisible({ timeout: 30000 });
   await shot(page, '31-vi-dashboard');
-  for (const [link, name] of [['Hộp việc', '32-vi-inbox'], ['Phễu bán hàng', '33-vi-pipeline'], ['Công việc', '34-vi-tasks']] as const) {
-    await page.getByRole('link', { name: link, exact: true }).click();
+  for (const [link, name] of [['Việc hôm nay', '32-vi-inbox'], ['Phễu bán hàng', '33-vi-pipeline'], ['Công việc', '34-vi-tasks']] as const) {
+    await (await navLink(page, link)).click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await shot(page, name);
   }
-  await page.getByRole('link', { name: 'Khách hàng', exact: true }).click();
+  await (await navLink(page, 'Khách hàng')).click();
   await page.locator('main a[href*="/leads/"]:not([href$="/new"])').first().click();
   await expect(page.getByRole('heading', { name: 'Hồ sơ (Drive / OneDrive)' })).toBeVisible();
   await shot(page, '35-vi-lead-detail');

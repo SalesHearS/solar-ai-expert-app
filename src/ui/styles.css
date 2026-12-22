@@ -107,3 +107,6 @@ table.sens.funnel td:first-child { white-space: nowrap; }
 main > .lang button { border: 1px solid var(--green-2); color: var(--green); background: #fff; }
 main > .lang button[aria-pressed='true'] { background: var(--green-2); color: #fff; }
 main > .lang { margin-bottom: 12px; }
+.guide-steps { padding-left: 1.2rem; display: grid; gap: 10px; }
+.guide-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.guide-steps li span { flex: 1 1 260px; }

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, HashRouter, MemoryRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, MemoryRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { getLocale, initialLocale, setLocale, t, type Locale } from '../i18n';
 import { AppContext, LocaleContext, type AppCtx } from './AppContext';
 import { LocalStore, type DocStore } from '../data/store';
@@ -22,6 +22,9 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AuditPage } from './pages/AuditPage';
 import { TeamPage } from './pages/TeamPage';
 import { AutoReminders } from './AutoReminders';
+import { NAV_PATH, ROLE_NAV } from './roleNav';
+import { GuidePage, RoleGuide } from './RoleGuide';
+import type { MessageKey } from '../i18n';
 const FirebaseGate = lazy(() => import('./FirebaseGate').then((m) => ({ default: m.FirebaseGate })));
 
 const DEMO_USER_KEY = 'solar-ai-expert-demo-user';
@@ -104,25 +107,17 @@ function Shell({ ctx }: { ctx: AppCtx }) {
         <header className="topbar">
           <span className="brand">{t('app.name')}</span>
           <nav aria-label="Main">
-            <NavLink to="/inbox">{t('nav.inbox')}</NavLink>
-            <NavLink to="/dashboard">{t('nav.dashboard')}</NavLink>
-            <NavLink to="/pipeline">{t('nav.pipeline')}</NavLink>
-            <NavLink to="/leads">{t('nav.leads')}</NavLink>
-            <NavLink to="/followups">{t('nav.followups')}</NavLink>
-            <NavLink to="/tasks">{t('nav.tasks')}</NavLink>
-            <NavLink to="/disputes">{t('nav.disputes')}</NavLink>
-            {['engineer', 'cfo', 'admin', 'manager'].includes(r) && <NavLink to="/data">{t('nav.data')}</NavLink>}
-            {['engineer', 'cfo', 'manager', 'admin'].includes(r) && <NavLink to="/approvals">{t('nav.approvals')}</NavLink>}
-            {['manager', 'admin'].includes(r) && <NavLink to="/team">{t('nav.team')}</NavLink>}
-            {['manager', 'admin'].includes(r) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
+            <RoleNav role={r} />
             <button onClick={ctx.signOut}>{t('nav.signOut')}</button>
             <LocaleContext.Consumer>{(set) => <LanguageSwitch onChange={set} />}</LocaleContext.Consumer>
           </nav>
           <span className="who">{t('auth.signedInAs', { name: ctx.session.displayName, role: t(`role.${r}`) })}</span>
         </header>
         <main>
+          <HomeGuide role={r} />
           <Routes>
-            <Route path="/" element={<Navigate to="/leads" replace />} />
+            <Route path="/" element={<Navigate to={NAV_PATH[ROLE_NAV[r].home]} replace />} />
+            <Route path="/guide" element={<GuidePage />} />
             <Route path="/leads" element={<LeadsPage />} />
             <Route path="/leads/new" element={<NewLeadPage />} />
             <Route path="/leads/:id" element={<LeadDetailPage />} />
@@ -137,10 +132,33 @@ function Shell({ ctx }: { ctx: AppCtx }) {
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/audit" element={<AuditPage />} />
             <Route path="/team" element={<TeamPage />} />
-            <Route path="*" element={<Navigate to="/leads" replace />} />
+            <Route path="*" element={<Navigate to={NAV_PATH[ROLE_NAV[r].home]} replace />} />
           </Routes>
         </main>
       </Router>
     </AppContext.Provider>
   );
+}
+
+/** Primary links for the role, the rest behind More (expands inline so it also works in the scrolling mobile bar). */
+function RoleNav({ role }: { role: AppCtx['session']['role'] }) {
+  const cfg = ROLE_NAV[role];
+  const loc = useLocation();
+  const inMore = cfg.more.some((k) => loc.pathname.startsWith(NAV_PATH[k]));
+  const [open, setOpen] = useState(false);
+  const show = open || inMore;
+  const link = (k: (typeof cfg.primary)[number]) => <NavLink key={k} to={NAV_PATH[k]}>{t(`nav.${k}` as MessageKey)}</NavLink>;
+  return (
+    <>
+      {cfg.primary.map(link)}
+      {show && cfg.more.map(link)}
+      {!inMore && <button type="button" aria-expanded={show} onClick={() => setOpen(!open)}>{t(show ? 'nav.less' : 'nav.more')}</button>}
+      <NavLink to="/guide">{t('nav.guide')}</NavLink>
+    </>
+  );
+}
+
+function HomeGuide({ role }: { role: AppCtx['session']['role'] }) {
+  const loc = useLocation();
+  return loc.pathname === NAV_PATH[ROLE_NAV[role].home] ? <RoleGuide /> : null;
 }
