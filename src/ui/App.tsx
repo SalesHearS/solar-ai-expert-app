@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, MemoryRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, MemoryRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { getLocale, initialLocale, setLocale, t, type Locale } from '../i18n';
 import { AppContext, LocaleContext, type AppCtx } from './AppContext';
 import { LocalStore, type DocStore } from '../data/store';
@@ -23,7 +23,7 @@ import { AuditPage } from './pages/AuditPage';
 const FirebaseGate = lazy(() => import('./FirebaseGate').then((m) => ({ default: m.FirebaseGate })));
 
 const DEMO_USER_KEY = 'solar-ai-expert-demo-user';
-const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter;
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : import.meta.env.VITE_ROUTER === 'hash' ? HashRouter : BrowserRouter;
 /** sessionStorage can be missing or throw in sandboxed frames; the app must still work. */
 const sess = {
   get: (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } },

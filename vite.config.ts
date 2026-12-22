@@ -4,10 +4,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 // ARTIFACT=1 builds a self-contained DEMO preview (relative paths, in-memory routing, no service worker).
 const artifact = process.env.ARTIFACT === '1';
+// PAGES=1 builds the DEMO for GitHub Pages: served under /<repo>/, hash routing so deep links survive reloads.
+const pages = process.env.PAGES === '1';
+const pagesBase = `/${process.env.PAGES_REPO ?? 'solar-ai-expert-app'}/`;
 
 export default defineConfig({
-  base: artifact ? './' : '/',
-  define: artifact ? { 'import.meta.env.VITE_ROUTER': JSON.stringify('memory') } : {},
+  base: artifact ? './' : pages ? pagesBase : '/',
+  define: artifact ? { 'import.meta.env.VITE_ROUTER': JSON.stringify('memory') } : pages ? { 'import.meta.env.VITE_ROUTER': JSON.stringify('hash') } : {},
   plugins: [
     react(),
     !artifact && VitePWA({
@@ -20,7 +23,8 @@ export default defineConfig({
         theme_color: '#0f5132',
         background_color: '#ffffff',
         display: 'standalone',
-        start_url: '/',
+        start_url: pages ? pagesBase : '/',
+        scope: pages ? pagesBase : '/',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
       workbox: {
