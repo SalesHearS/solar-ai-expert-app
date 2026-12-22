@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tx } from '../../i18n/stored';
 import { Link } from 'react-router-dom';
 import { t } from '../../i18n';
 import { useApp } from '../AppContext';
@@ -24,7 +25,7 @@ export function FollowupsPage() {
           <li key={f.id}>
             <Link to={`/leads/${f.lead_id}`}><strong>{f.lead_name}</strong></Link>{' '}
             {f.due_local_date < today && <span className="badge err">{t('followup.overdue')}</span>}
-            <div className="muted">{t('followup.due', { date: f.due_local_date })} · {t(`followup.kind.${f.kind}`)}{f.offset_days ? ` +${f.offset_days}d` : ''}{f.note ? ` · ${f.note}` : ''}</div>
+            <div className="muted">{t('followup.due', { date: f.due_local_date })} · {t(`followup.kind.${f.kind}`)}{f.offset_days ? ` +${f.offset_days}d` : ''}{f.note ? ` · ${tx(f.note)}` : ''}</div>
           </li>
         ))}
         {agenda.data && scheduled.length === 0 && <li className="muted">{t('app.none')}</li>}

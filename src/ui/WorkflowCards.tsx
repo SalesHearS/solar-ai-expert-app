@@ -46,9 +46,9 @@ export function TodayCard() {
 }
 
 /** Team lead (CSMO / manager) view: which reps need help first, with a one-tap nudge that creates the follow-up task. */
-export function TeamCard() {
+export function TeamCard({ refreshKey = 0 }: { refreshKey?: number }) {
   const { service, session } = useApp();
-  const rows = useAsync(() => (['manager', 'admin', 'cfo'].includes(session.role) ? service.teamAttention() : Promise.resolve([])), [service]);
+  const rows = useAsync(() => (['manager', 'admin', 'cfo'].includes(session.role) ? service.teamAttention() : Promise.resolve([])), [service, refreshKey]);
   const [err, setErr] = useState<unknown>(null);
   const [msg, setMsg] = useState<string | null>(null);
   if (!['manager', 'admin', 'cfo'].includes(session.role)) return null;

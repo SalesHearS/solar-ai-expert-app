@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
+import { tierLabel } from '../i18n/stored';
 import { useApp } from './AppContext';
 import { useAsync } from './useAsync';
 import { ErrorBox } from './components';
@@ -21,6 +22,8 @@ function downloadDxf(q: QuoteVersion): void {
 export function QuoteVersions({ leadId, refreshKey = 0 }: { leadId: string; refreshKey?: number }) {
   const { service, session } = useApp();
   const { data, error } = useAsync(() => service.listQuoteVersions(leadId), [service, leadId, refreshKey]);
+  // Live approval state; a role that cannot list approvals falls back to the state frozen in the snapshot.
+  const { data: approvals } = useAsync(() => service.listApprovals().catch(() => []), [service, leadId, refreshKey]);
   const [verified, setVerified] = useState<Record<number, boolean>>({});
   const [err, setErr] = useState<unknown>(null);
   const [opened, setOpened] = useState<Record<string, string>>({});
@@ -38,9 +41,15 @@ export function QuoteVersions({ leadId, refreshKey = 0 }: { leadId: string; refr
           return (
             <li key={s.version}>
               <strong>{s.report_id}</strong> {s.demo && <span className="badge demo">{t('quote.demo')}</span>}{' '}
-              <span className="badge">{t('quote.approval')}: {s.approval_status.replace(/_/g, ' ')}</span>
+              {(() => {
+                const live = (approvals ?? []).filter((a) => a.quote_id === leadId && a.version === s.version);
+                if (!live.length) return <span className="badge">{t('quote.approval')}: {t(`quote.approvalState.${s.approval_status}` as MessageKey)}</span>;
+                return live.sort((a, b) => a.kind.localeCompare(b.kind)).map((a) => (
+                  <span key={a.id} className={`badge ${a.status === 'approved' ? 'ok' : a.status === 'rejected' ? 'err' : 'warn'}`}>{t(`approvals.kind.${a.kind}` as MessageKey)}: {t(`approvals.status.${a.status}` as MessageKey)}</span>
+                ));
+              })()}
               <div className="muted">{fmtDateTime(s.issued_at)} · {s.issued_by_name} · {t('quote.validUntil')} {s.valid_until_local_date} · {t('quote.pricebook')} {s.pricebook.id} v{s.pricebook.version} · engine {s.engine_version}</div>
-              {bal && <div className="muted">Balanced: {bal.dcKwp} kWp · {vnd(bal.capex.totalVnd)}</div>}
+              {bal && <div className="muted">{tierLabel('balanced')}: {bal.dcKwp} kWp · {vnd(bal.capex.totalVnd)}</div>}
               <div className="muted" style={{ wordBreak: 'break-all' }}>SHA-256 {q.content_hash}</div>
               <div className="actions">
                 <button onClick={() => pdf(q, 'customer')}>{t('quote.download')}</button>

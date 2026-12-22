@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { t, type MessageKey } from '../../i18n';
+import { getLocale, t, type MessageKey } from '../../i18n';
 import { useApp } from '../AppContext';
 import { useAsync } from '../useAsync';
 import { ErrorBox, Issues, NumberInput, Select, TextInput } from '../components';
 import { fmtDateTime, vnd } from '../format';
+import { stateLabel, tierLabel, tx } from '../../i18n/stored';
 import { RoofPlaneEditor } from '../RoofPlaneEditor';
 import { FollowupPanel } from '../FollowupPanel';
 import { QuoteVersions } from '../QuoteVersions';
@@ -23,6 +24,8 @@ import { resolveConflict, syncDraft, type OfflineDraft } from '../../data/offlin
 import { simulatedBillOcr, simulatedPvgis, type SimulatedPvgisMode } from '../../data/simulated';
 import type { EngineContext } from '../../domain/server';
 import type { ModuleSpec, RoofPlaneInput } from '../../engine';
+
+const num = (v: number, digits = 0): string => v.toLocaleString(getLocale() === 'vi' ? 'vi-VN' : 'en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 const STEPS = [1, 2, 3, 4, 5, 6, 7] as const;
 
@@ -135,7 +138,7 @@ export function SurveyWizard() {
           <div className="grid2">
             <NumberInput label={t('survey.site.lat')} required min={-90} max={90} value={s.site.lat} onChange={(v) => update({ site: { ...s.site, lat: v } })} />
             <NumberInput label={t('survey.site.lon')} required min={-180} max={180} value={s.site.lon} onChange={(v) => update({ site: { ...s.site, lon: v } })} />
-            <Select label={t('survey.site.building')} value={s.site.buildingType} onChange={(v) => update({ site: { ...s.site, buildingType: v } })} options={['house', 'shophouse', 'factory', 'warehouse', 'office', 'farm', 'other'].map((v) => ({ value: v, label: v }))} />
+            <Select label={t('survey.site.building')} value={s.site.buildingType} onChange={(v) => update({ site: { ...s.site, buildingType: v } })} options={['house', 'shophouse', 'factory', 'warehouse', 'office', 'farm', 'other'].map((v) => ({ value: v, label: t(`survey.site.type.${v}` as MessageKey) }))} />
             <NumberInput label={t('survey.site.exportLimit')} hint={t('survey.site.exportLimitHint')} value={s.site.exportLimitKw ?? null} min={0} step={0.1} onChange={(v) => update({ site: { ...s.site, exportLimitKw: v } })} />
             <Select label={t('survey.site.phase')} value={String(s.site.phase ?? '')} onChange={(v) => update({ site: { ...s.site, phase: v === '' ? null : (Number(v) as 1 | 3) } })} options={[{ value: '', label: '—' }, { value: '1', label: '1-phase' }, { value: '3', label: '3-phase' }]} />
           </div>
@@ -214,7 +217,7 @@ export function SurveyWizard() {
             <QuoteVersions leadId={id} refreshKey={quoteKey} />
           </div>
           <p>{t('survey.quote.followupHint')}</p>
-          <FollowupPanel leadId={id} closed={['won', 'lost', 'disqualified'].includes(lead.data.status)} />
+          <FollowupPanel leadId={id} refreshKey={quoteKey} closed={['won', 'lost', 'disqualified'].includes(lead.data.status)} />
           <button onClick={async () => { const saved = await save(); if (saved) { try { await service.completeSurvey(saved); lead.reload(); setSavedAt(new Date().toISOString()); } catch (e) { setErr(e); } } }}>{t('survey.complete')}</button>
         </section>
       )}
@@ -244,7 +247,7 @@ function BillsStep({ s, update, tariffs, confirmer, ocr, leadId }: { s: Survey; 
             <TextInput label={t('survey.bills.end')} type="date" value={b.periodEnd} onChange={(v) => setBill(i, { periodEnd: v })} />
             <NumberInput label={t('survey.bills.kwh')} min={0} value={b.kwh} onChange={(v) => setBill(i, { kwh: v ?? NaN })} />
             <NumberInput label={t('survey.bills.amount')} min={0} value={b.totalVnd} onChange={(v) => setBill(i, { totalVnd: v ?? NaN })} />
-            <span className="badge">{b.source}</span>
+            <span className="badge">{t(`survey.bills.src.${b.source}` as MessageKey)}</span>
             {b.source === 'ocr' && !b.confirmedBy && <button onClick={() => setBill(i, { confirmedBy: confirmer, confirmedAt: new Date().toISOString() })}>{t('survey.bills.confirm')}</button>}
             <button className="danger" onClick={() => update({ bills: s.bills.filter((_, k) => k !== i) })}>{t('app.remove')}</button>
             {issues.length > 0 && <div style={{ flexBasis: '100%' }}><Issues issues={issues} /></div>}
@@ -293,34 +296,34 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
     <>
       {out.blocked && <p className="alert error">{t('survey.options.blocked')}</p>}
       <Issues issues={out.issues} />
-      {out.missingData.length > 0 && <div className="alert info"><strong>{t('survey.options.missing')}:</strong><ul>{out.missingData.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+      {out.missingData.length > 0 && <div className="alert info"><strong>{t('survey.options.missing')}:</strong><ul>{out.missingData.map((m) => <li key={m}>{tx(m)}</li>)}</ul></div>}
       {!out.blocked && <p className="muted">{t('survey.options.evaluated', { valid: out.validCandidates, evaluated: out.candidatesEvaluated })}</p>}
       <div className="options">
         {out.options.map((o) => {
           const c = o.candidate;
           return (
             <article key={o.tier} className="card option" aria-label={o.tier}>
-              <h3>{o.tier.toUpperCase()} {(ctx.pricebook?.demo || ctx.tariffDoc.tariff.demo) && <span className="badge demo">DEMO</span>}</h3>
-              <p className="muted">{o.objective}</p>
+              <h3>{tierLabel(o.tier).toUpperCase()} {(ctx.pricebook?.demo || ctx.tariffDoc.tariff.demo) && <span className="badge demo">DEMO</span>}</h3>
+              <p className="muted">{tx(o.objective)}</p>
               {c && (
                 <dl className="kv">
-                  <dt>PV</dt><dd>{c.moduleCount} × {c.module.sku} = {c.dcKwp.toFixed(2)} kWp</dd>
-                  <dt>Inverter</dt><dd>{c.inverterCount} × {c.inverter.sku}</dd>
-                  <dt>Strings</dt><dd>{c.stringPlan.planes.map((sp) => `${sp.planeId}: ${sp.strings} × ${sp.modulesPerString} on ${sp.mppts} MPPT`).join('; ')}</dd>
-                  {c.bess && <><dt>Battery</dt><dd>{c.bess.units} × {c.bess.spec.sku}</dd></>}
-                  <dt>Yield</dt><dd>{Math.round(c.annualPvKwh).toLocaleString('en-US')} kWh/yr</dd>
-                  <dt>{t('survey.options.selfSufficiency')}</dt><dd>{c.selfSufficiencyRatio === null ? 'n/a' : `${Math.round(c.selfSufficiencyRatio * 100)}%`}</dd>
-                  {c.annualCurtailedKwh > 0 && <><dt>{t('survey.options.curtailed')}</dt><dd>{Math.round(c.annualCurtailedKwh).toLocaleString('en-US')} kWh/yr</dd></>}
-                  {c.bessDispatch && <><dt>{t('survey.options.batterySavings')}</dt><dd>{vnd(c.bessDispatch.year1SavingsVnd)} <span className="badge warn">{c.bessDispatch.state}</span></dd></>}
-                  <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? 'n/a' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{c.selfUseState}</span>}</dd>
-                  <dt>CAPEX</dt><dd>{vnd(c.capex.totalVnd)}</dd>
-                  <dt>Year-1 savings</dt><dd>{vnd(c.year1SavingsVnd)}</dd>
+                  <dt>{t('survey.options.pv')}</dt><dd>{c.moduleCount} × {c.module.sku} = {num(c.dcKwp, 2)} kWp</dd>
+                  <dt>{t('survey.options.inverter')}</dt><dd>{c.inverterCount} × {c.inverter.sku}</dd>
+                  <dt>{t('survey.options.strings')}</dt><dd>{c.stringPlan.planes.map((sp) => t('survey.options.stringLine', { roof: ctx.input.planes.find((p) => p.id === sp.planeId)?.label ?? sp.planeId, strings: sp.strings, modules: sp.modulesPerString, mppts: sp.mppts })).join('; ')}</dd>
+                  {c.bess && <><dt>{t('survey.options.battery')}</dt><dd>{c.bess.units} × {c.bess.spec.sku}</dd></>}
+                  <dt>{t('survey.options.yield')}</dt><dd>{num(Math.round(c.annualPvKwh))} {t('survey.options.kwhPerYear')}</dd>
+                  <dt>{t('survey.options.selfSufficiency')}</dt><dd>{c.selfSufficiencyRatio === null ? '—' : `${Math.round(c.selfSufficiencyRatio * 100)}%`}</dd>
+                  {c.annualCurtailedKwh > 0 && <><dt>{t('survey.options.curtailed')}</dt><dd>{num(Math.round(c.annualCurtailedKwh))} {t('survey.options.kwhPerYear')}</dd></>}
+                  {c.bessDispatch && <><dt>{t('survey.options.batterySavings')}</dt><dd>{vnd(c.bessDispatch.year1SavingsVnd)} <span className="badge warn">{stateLabel(c.bessDispatch.state)}</span></dd></>}
+                  <dt>{t('survey.options.selfUse')}</dt><dd>{c.selfConsumptionRatio === null ? '—' : `${Math.round(c.selfConsumptionRatio * 100)}%`} {c.selfUseState !== 'VERIFIED' && <span className="badge warn">{stateLabel(c.selfUseState)}</span>}</dd>
+                  <dt>{t('survey.options.capex')}</dt><dd>{vnd(c.capex.totalVnd)}</dd>
+                  <dt>{t('survey.options.year1')}</dt><dd>{vnd(c.year1SavingsVnd)}</dd>
                   <dt>NPV</dt><dd>{vnd(c.finance.npvVnd)}</dd>
-                  <dt>IRR</dt><dd>{c.finance.irr.irrPct === null ? 'n/a' : `${c.finance.irr.irrPct.toFixed(1)}%`}</dd>
-                  <dt>Payback</dt><dd>{c.finance.simplePaybackYears === null ? '—' : `${c.finance.simplePaybackYears} yr`}</dd>
+                  <dt>IRR</dt><dd>{c.finance.irr.irrPct === null ? '—' : `${num(c.finance.irr.irrPct, 1)}%`}</dd>
+                  <dt>{t('survey.options.payback')}</dt><dd>{c.finance.simplePaybackYears === null ? '—' : t('survey.options.years', { n: num(c.finance.simplePaybackYears, 1) })}</dd>
                 </dl>
               )}
-              <ul>{o.explanation.map((e, i) => <li key={i} className="muted">{e}</li>)}</ul>
+              <ul>{o.explanation.map((e, i) => <li key={i} className="muted">{tx(e)}</li>)}</ul>
               {c && (
                 <details>
                   <summary>{t('survey.options.details')}</summary>
@@ -333,10 +336,10 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
                   {c.bessDispatch && <SocChart avg={c.bessDispatch.avgSocByHourKwh} capacityKwh={c.bessDispatch.capacityKwh} />}
                   <table className="sens">
                     <caption className="muted">{t('survey.options.sensitivity')}</caption>
-                    <thead><tr><th>Change</th><th>-20%</th><th>-10%</th><th>+10%</th><th>+20%</th></tr></thead>
+                    <thead><tr><th>{t('survey.options.sensChange')}</th><th>-20%</th><th>-10%</th><th>+10%</th><th>+20%</th></tr></thead>
                     <tbody>
                       {(['yield', 'electricity_price', 'capex'] as const).map((v) => (
-                        <tr key={v}><td>{v.replace('_', ' ')}</td>{[-20, -10, 10, 20].map((p) => <td key={p}>{vnd(c.sensitivity.find((r) => r.variable === v && r.changePct === p)?.npvVnd ?? 0)}</td>)}</tr>
+                        <tr key={v}><td>{t(`survey.options.sens.${v}` as MessageKey)}</td>{[-20, -10, 10, 20].map((p) => <td key={p}>{vnd(c.sensitivity.find((r) => r.variable === v && r.changePct === p)?.npvVnd ?? 0)}</td>)}</tr>
                       ))}
                     </tbody>
                   </table>
@@ -346,7 +349,7 @@ function OptionsView({ ctx }: { ctx: EngineContext }) {
           );
         })}
       </div>
-      <details className="card"><summary>Assumptions</summary><ul>{ctx.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
+      <details className="card"><summary>{t('survey.options.assumptions')}</summary><ul>{ctx.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
     </>
   );
 }

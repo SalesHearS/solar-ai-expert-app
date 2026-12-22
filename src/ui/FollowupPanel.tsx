@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tx } from '../i18n/stored';
 import { t } from '../i18n';
 import { useApp } from './AppContext';
 import { useAsync } from './useAsync';
@@ -6,9 +7,9 @@ import { ErrorBox, TextInput } from './components';
 import { ROUTINE_OFFSETS, type FollowupChoice } from '../domain/followup';
 import { localDate } from '../engine/time';
 
-export function FollowupPanel({ leadId, closed, onChange }: { leadId: string; closed: boolean; onChange?: () => void }) {
+export function FollowupPanel({ leadId, closed, onChange, refreshKey = 0 }: { leadId: string; closed: boolean; onChange?: () => void; refreshKey?: number }) {
   const { service } = useApp();
-  const { data, error, reload } = useAsync(() => service.listFollowups(leadId), [service, leadId]);
+  const { data, error, reload } = useAsync(() => service.listFollowups(leadId), [service, leadId, refreshKey]);
   const [custom, setCustom] = useState('');
   const [note, setNote] = useState('');
   const [outcome, setOutcome] = useState<Record<string, string>>({});
@@ -26,7 +27,7 @@ export function FollowupPanel({ leadId, closed, onChange }: { leadId: string; cl
           <li key={f.id}>
             <strong>{t('followup.due', { date: f.due_local_date })}</strong> <span className="badge">{t(`followup.kind.${f.kind}`)}{f.offset_days ? ` +${f.offset_days}d` : ''}</span>{' '}
             <span className={`badge ${f.status === 'scheduled' && f.due_local_date < today ? 'err' : ''}`}>{t(`followup.status.${f.status}`)}</span>
-            {f.note && <div className="muted">{f.note}</div>}
+            {f.note && <div className="muted">{tx(f.note)}</div>}
             {f.status === 'scheduled' && (
               <div className="row">
                 <TextInput label={t('followup.outcome')} value={outcome[f.id] ?? ''} onChange={(v) => setOutcome({ ...outcome, [f.id]: v })} />

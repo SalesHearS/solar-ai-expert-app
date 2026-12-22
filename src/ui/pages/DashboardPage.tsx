@@ -21,7 +21,8 @@ export function DashboardPage() {
   const now = new Date().toISOString();
   const k = useMemo(() => (data.data ? computeKpis(data.data.leads, data.data.quotes, data.data.followups, data.data.tasks, now) : null), [data.data, now]);
   const reps = useMemo(() => (data.data && ['manager', 'admin', 'cfo'].includes(session.role) ? kpisByRep(data.data.members, data.data.leads, data.data.quotes, data.data.followups, data.data.tasks, now) : []), [data.data, session.role, now]);
-  const loadSamples = async () => { setBusy(true); setErr(null); try { await seedSamplePipeline(service.store, () => new Date().toISOString()); data.reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const [teamKey, setTeamKey] = useState(0);
+  const loadSamples = async () => { setBusy(true); setErr(null); try { await seedSamplePipeline(service.store, () => new Date().toISOString()); data.reload(); setTeamKey((k) => k + 1); } catch (e) { setErr(e); } finally { setBusy(false); } };
   const maxReached = Math.max(1, ...(k?.funnel.map((f) => f.reached) ?? [1]));
   return (
     <>
@@ -73,7 +74,7 @@ export function DashboardPage() {
           </div>
         </div>
       )}
-      <TeamCard />
+      <TeamCard refreshKey={teamKey} />
       <MoveWorkCard onDone={() => data.reload()} />
     </>
   );

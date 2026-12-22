@@ -54,6 +54,15 @@ describe('workflow automation in the service', () => {
     expect((await s.inbox()).notifications.some((n) => n.kind === 'task_assigned')).toBe(true);
     expect(await csmo.nudgeRep('demo-sales-2')).toBeNull();
   });
+  it('a nudge also lists the rep\'s overdue tasks, even when every customer has a next step', async () => {
+    const w = await demoWorld(fixedClock('2026-12-22T03:00:00.000Z'));
+    const csmo = w.as('demo-csmo', 'manager');
+    await csmo.createTask({ title: 'Gửi hồ sơ năng lực', assignee_uid: 'demo-sales-2', due_local_date: '2026-12-20', priority: 'normal', lead_id: null, checklist: [] });
+    expect((await csmo.teamAttention()).find((r) => r.uid === 'demo-sales-2')).toMatchObject({ overdue_tasks: 1 });
+    const task = (await csmo.nudgeRep('demo-sales-2'))!;
+    expect(task.title).toBe('Finish 1 overdue task(s)');
+    expect(task.checklist.map((c) => (typeof c === 'string' ? c : (c as { text: string }).text))).toEqual(['Overdue task “Gửi hồ sơ năng lực” (due 2026-12-20)']);
+  });
 });
 
 describe('one-tap call logging', () => {

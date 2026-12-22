@@ -1,4 +1,5 @@
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
+import { stateLabel, tx } from '../i18n/stored';
 import { NumberInput, Select, TextInput, Issues } from './components';
 import { packModules, validateRoofPlane, type RoofPlaneInput, type MeasurementSource, type ModuleSpec, type Rect, type YieldSource, annualSpecificYield } from '../engine';
 
@@ -48,13 +49,13 @@ export function RoofPlaneEditor(p: {
         ) : (
           <label className="field">{t('survey.roof.points')}<textarea defaultValue={r.geometry.points.map((q) => `${q.x},${q.y}`).join('\n')} onBlur={(e) => set({ geometry: { kind: 'polygon', points: parsePoints(e.target.value) } })} /></label>
         )}
-        <NumberInput label={t('survey.roof.tilt')} required min={0} max={90} value={r.tiltDeg} onChange={(v) => set({ tiltDeg: v ?? NaN })} error={issues.find((i) => i.code === 'TILT_OUT_OF_RANGE')?.message} />
-        <NumberInput label={t('survey.roof.azimuth')} required min={0} max={359} step={1} value={r.azimuthDeg} onChange={(v) => set({ azimuthDeg: v ?? NaN })} error={issues.find((i) => i.code === 'AZIMUTH_OUT_OF_RANGE')?.message} />
+        <NumberInput label={t('survey.roof.tilt')} required min={0} max={90} value={r.tiltDeg} onChange={(v) => set({ tiltDeg: v ?? NaN })} error={tx(issues.find((i) => i.code === 'TILT_OUT_OF_RANGE')?.message ?? '') || undefined} />
+        <NumberInput label={t('survey.roof.azimuth')} required min={0} max={359} step={1} value={r.azimuthDeg} onChange={(v) => set({ azimuthDeg: v ?? NaN })} error={tx(issues.find((i) => i.code === 'AZIMUTH_OUT_OF_RANGE')?.message ?? '') || undefined} />
         <NumberInput label={t('survey.roof.height')} min={0} value={r.heightM ?? null} onChange={(v) => set({ heightM: v ?? undefined })} />
         <TextInput label={t('survey.roof.material')} value={r.material} onChange={(v) => set({ material: v })} />
         <NumberInput label={t('survey.roof.setback')} min={0} value={r.setbackM} onChange={(v) => set({ setbackM: v ?? 0 })} />
         <NumberInput label={t('survey.roof.shading')} min={0} max={99} value={Math.round(r.shadingLoss * 1000) / 10} onChange={(v) => set({ shadingLoss: (v ?? 0) / 100 })} />
-        <Select label={t('survey.roof.source')} value={r.measurementSource} onChange={(v) => set({ measurementSource: v })} options={SOURCES.map((s) => ({ value: s, label: s.replace(/_/g, ' ') }))} />
+        <Select label={t('survey.roof.source')} value={r.measurementSource} onChange={(v) => set({ measurementSource: v })} options={SOURCES.map((s) => ({ value: s, label: t(`survey.roof.src.${s}` as MessageKey) }))} />
         <NumberInput label={t('survey.roof.confidence')} min={0} max={100} value={Math.round(r.confidence * 100)} onChange={(v) => set({ confidence: (v ?? 0) / 100 })} />
       </div>
       <details><summary>{t('survey.roof.obstacles')} ({r.obstacles.length + r.corridors.length})</summary>
@@ -65,7 +66,7 @@ export function RoofPlaneEditor(p: {
       <Issues issues={issues} />
       {pack && p.module && <p className="alert info" role="status">{t('survey.roof.capacity', { count: pack.count, module: p.module.sku, orientation: pack.orientation, usable: pack.usableAreaM2, gross: pack.grossAreaM2 })}</p>}
       <h4>{t('survey.roof.yield')}</h4>
-      {p.yieldSource ? <p><span className={`badge ${p.yieldSource.state === 'VERIFIED' ? 'ok' : 'warn'}`}>{t('survey.roof.yieldState', { state: p.yieldSource.state, kwh: yieldKwh })}</span> <span className="muted">{p.yieldSource.note}</span></p> : <p className="badge err">BLOCKED_REAL_DATA</p>}
+      {p.yieldSource ? <p><span className={`badge ${p.yieldSource.state === 'VERIFIED' ? 'ok' : 'warn'}`}>{t('survey.roof.yieldState', { state: stateLabel(p.yieldSource.state), kwh: yieldKwh })}</span> <span className="muted">{tx(p.yieldSource.note)}</span></p> : <p className="badge err">{t('survey.roof.noYield')}</p>}
       <div className="actions">
         <button onClick={p.onYieldDemo}>{t('survey.roof.yieldDemo')}</button>
         {p.onYieldPvgis && <button onClick={p.onYieldPvgis}>{p.pvgisLabel ?? t('survey.roof.yieldPvgis')}</button>}

@@ -62,6 +62,12 @@ Last updated: 2026-12-22 02:00 (Asia/Ho_Chi_Minh), engine 1.1.0
   dispute-frozen and closed items stay; each move is audited and notified.
 - Each quote version exports the Balanced option's preliminary panel layout as an R12 DXF in metres (layers
   ROOF_OUTLINE, WALKWAYS, OBSTACLES, MODULES, TEXT). Shading loss per roof plane already existed; now tested.
+- Stored English text (engine issues, option explanations, CFO policy reasons, activity lines, notifications) is
+  translated only when shown (`src/i18n/stored.ts`); records and hashed quote snapshots stay in English so hashes and
+  audits never change, and unknown text is shown unchanged. Found in the owner-requested A→Z walkthrough as Sales,
+  CSMO and CFO on the live site (2026-12-22), with five more fixes: roof names instead of ids in string plans, live
+  approval state on quote versions, follow-ups refresh after issuing, the team view refreshes after new data,
+  Nudge also lists overdue tasks, and pending approvals sort first.
 - Repository name: the user's own `solar-ai-expert` repo was not reachable by the Claude GitHub App, so the
   work lives in `SalesHearS/solar-ai-expert-app`, created at the user's request.
 

@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { tx } from '../i18n/stored';
 import { tMaybe } from '../i18n';
 import type { EngineIssue } from '../engine/issues';
 
@@ -51,8 +52,8 @@ export function Issues({ issues }: { issues: readonly EngineIssue[] }) {
   const warnings = issues.filter((i) => i.severity !== 'error');
   return (
     <>
-      {errors.length > 0 && <div className="alert error" role="alert"><ul>{errors.map((i, k) => <li key={k}>{i.message}</li>)}</ul></div>}
-      {warnings.length > 0 && <div className="alert warn"><ul>{warnings.map((i, k) => <li key={k}>{i.message}</li>)}</ul></div>}
+      {errors.length > 0 && <div className="alert error" role="alert"><ul>{errors.map((i, k) => <li key={k}>{tx(i.message)}</li>)}</ul></div>}
+      {warnings.length > 0 && <div className="alert warn"><ul>{warnings.map((i, k) => <li key={k}>{tx(i.message)}</li>)}</ul></div>}
     </>
   );
 }
@@ -60,6 +61,6 @@ export function Issues({ issues }: { issues: readonly EngineIssue[] }) {
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const msg = error instanceof Error ? error.message : String(error);
-  return <div className="alert error" role="alert">{tMaybe(msg)}</div>;
+  return <div className="alert error" role="alert">{tx(tMaybe(msg))}</div>;
 }
 

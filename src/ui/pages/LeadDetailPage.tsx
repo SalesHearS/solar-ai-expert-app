@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tx } from '../../i18n/stored';
 import { Link, useParams } from 'react-router-dom';
 import { t } from '../../i18n';
 import { useApp } from '../AppContext';
@@ -108,7 +109,7 @@ export function LeadDetailPage() {
           {(acts.data ?? []).map((a) => (
             <li key={a.id}>
               <span className="badge">{t(`lead.activityKind.${a.kind}`)}</span> <span className="muted">{fmtDateTime(a.occurred_at)} · {members.data?.find((m) => m.uid === a.created_by)?.display_name ?? a.created_by}</span>
-              <div>{a.summary}</div>
+              <div>{tx(a.summary)}</div>
             </li>
           ))}
         </ol>

@@ -25,6 +25,7 @@ import type { Activity, ActivityKind, AuditEvent, Consent, Followup, Lead, LeadS
 import type { Pricebook } from '../engine/pricebook';
 import { DEFAULT_FINANCE, DEFAULT_TEMPS } from '../fixtures/demo';
 import { localDate } from '../engine/time';
+import { t } from '../i18n';
 import type { FinanceAssumptions } from '../engine/candidates';
 
 export interface Session { uid: string; tenantId: string; role: Role; displayName: string; email: string }
@@ -301,9 +302,17 @@ export class SalesService {
     if (!['manager', 'admin'].includes(this.session.role)) throw new Error('Only managers can nudge a rep.');
     const d = await this.crmData();
     const acts = nextActions(d.leads.filter((l) => l.owner_uid === uid), d.followupsByLead, this.clock()).filter((a) => a.kind !== 'followup_today');
-    if (acts.length === 0) return null;
-    const label: Record<string, string> = { followup_overdue: 'overdue follow-up', quoted_no_next_step: 'quoted, no next step', no_next_step: 'no next step', stale: `no update for ${STALE_DAYS}+ days` };
-    return this.createTask({ title: `Update next steps for ${acts.length} customer(s)`, assignee_uid: uid, due_local_date: tomorrow(this.clock()), priority: 'high', lead_id: null, checklist: acts.slice(0, 20).map((a) => `${a.lead_name}: ${label[a.kind]}`) });
+    const today = localDate(this.clock());
+    const lateTasks = d.tasks.filter((tk) => tk.assignee_uid === uid && ['open', 'in_progress', 'rejected'].includes(tk.status) && tk.due_local_date < today);
+    if (acts.length === 0 && lateTasks.length === 0) return null;
+    // The task is written in the language of the person sending the nudge; it is ordinary user content.
+    const reason: Record<string, string> = { followup_overdue: t('team.why.followupOverdue'), quoted_no_next_step: t('team.why.quotedNoNext'), no_next_step: t('team.why.noNext'), stale: t('team.why.stale', { n: STALE_DAYS }) };
+    const checklist = [
+      ...acts.map((a) => `${a.lead_name}: ${reason[a.kind]}`),
+      ...lateTasks.map((tk) => t('team.why.lateTask', { title: tk.title, date: tk.due_local_date })),
+    ].slice(0, 20);
+    const title = acts.length && lateTasks.length ? t('team.nudgeTitle.both', { n: acts.length, m: lateTasks.length }) : acts.length ? t('team.nudgeTitle.leads', { n: acts.length }) : t('team.nudgeTitle.tasks', { m: lateTasks.length });
+    return this.createTask({ title, assignee_uid: uid, due_local_date: tomorrow(this.clock()), priority: 'high', lead_id: null, checklist });
   }
 
   async completeFollowup(leadId: string, id: string, outcome: string): Promise<void> {

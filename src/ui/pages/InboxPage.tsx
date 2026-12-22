@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tx } from '../../i18n/stored';
 import { Link } from 'react-router-dom';
 import { t } from '../../i18n';
 import { TodayCard } from '../WorkflowCards';
@@ -43,8 +44,8 @@ export function InboxPage() {
             <ul className="list">
               {d.notifications.slice(0, 30).map((n) => (
                 <li key={n.id} className={n.read_at ? 'muted' : ''}>
-                  <strong>{n.title ?? t('inbox.followupDue')}</strong> <span className="muted">{fmtDateTime(n.created_at)}</span>
-                  {n.body && <div>{n.body}</div>}
+                  <strong>{n.title ? tx(n.title) : t('inbox.followupDue')}</strong> <span className="muted">{fmtDateTime(n.created_at)}</span>
+                  {n.body && <div>{tx(n.body)}</div>}
                   <div className="actions">
                     {n.lead_id && <Link to={`/leads/${n.lead_id}`}>{t('inbox.openLead')}</Link>}
                     {n.task_id && <Link to="/tasks">{t('inbox.openTasks')}</Link>}
@@ -67,7 +68,7 @@ export function InboxPage() {
           )}
           <section className="card" aria-label={t('inbox.myFollowups')}>
             <h2>{t('inbox.myFollowups')}</h2>
-            <Buckets b={d.followups} render={(f) => <><Link to={`/leads/${f.lead_id}`}><strong>{f.lead_name}</strong></Link> <span className="muted">{f.due_local_date}{f.note ? ` · ${f.note}` : ''}</span></>} />
+            <Buckets b={d.followups} render={(f) => <><Link to={`/leads/${f.lead_id}`}><strong>{f.lead_name}</strong></Link> <span className="muted">{f.due_local_date}{f.note ? ` · ${tx(f.note)}` : ''}</span></>} />
           </section>
         </>
       )}

@@ -55,6 +55,7 @@ offline drafts kept encrypted until synced) · missing consent (quote issuance b
 | Document sync (Drive / OneDrive) | `docsync.test.ts`, integration › document sync, rules › document sync records, functions emulator › syncLeadDocuments | PASS on simulated adapters; real Drive/OneDrive not connected |
 | Sales workflow automation and team view | `workflow.test.ts` (action ranking, team ranking, auto call-back after quote once, nudge task); integration › To do today | PASS |
 | Vietnamese UI and customer PDF | `pdf-customer.test.ts` (vi default, en on request, page structure, no internal economics in the customer renderer); integration › Vietnamese by default + switch; e2e › Vietnamese tour | PASS (e2e in CI) |
+| Display-time Vietnamese for stored engine/CRM text; Nudge with overdue tasks | `stored-i18n.test.ts` (activity, issues with roof label, CFO reasons, blocked quote, unknown text unchanged); `workflow.test.ts` › nudge lists overdue tasks | PASS |
 | Panel layout DXF / shading per plane | `dxf.test.ts` (well-formed R12, layers, counts, Vietnamese labels); `shading.test.ts` | PASS |
 | PVGIS / OCR with fallback | adapters, simulated, claude-ocr (mocked SDK) | PASS on mocks; live APIs not called |
 | Lint / typecheck / unit / integration / e2e | `npm run verify` + CI | PASS (e2e in CI only) |
