@@ -428,7 +428,7 @@ export const vi: Record<MessageKey, string> = {
   'install.unit.kwp': "đ/kWp",
   'install.unit.system': "đ/hệ",
   'install.ref': "báo cho hệ {kwp} kWp",
-  'install.tiers.set': "Mốc CFO đặt",
+  'install.tiers.set': "Mốc theo cỡ hệ",
   'install.tiers.edit': "Đặt mốc theo quy mô",
   'install.tiers.hint': "Nguồn chỉ cho khoảng {min} – {max} đ/kWp. Đặt giá cho từng cỡ hệ, giá phải nằm trong khoảng này.",
   'install.tiers.upTo': "dưới {kwp} kWp:",

@@ -426,7 +426,7 @@ export const en = {
   'install.unit.kwp': "VND/kWp",
   'install.unit.system': "VND/system",
   'install.ref': "quoted for a {kwp} kWp system",
-  'install.tiers.set': "CFO size bands",
+  'install.tiers.set': "Size bands",
   'install.tiers.edit': "Set size bands",
   'install.tiers.hint': "The source gave only a range of {min} – {max} VND/kWp. Set a price per system size inside that range.",
   'install.tiers.upTo': "below {kwp} kWp:",
