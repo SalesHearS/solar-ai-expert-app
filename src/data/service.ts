@@ -164,14 +164,16 @@ export class SalesService {
     await this.server.audit({ action: 'member.invite', entity: 'invite', entity_id: email, after: { role: inv.role } });
     return inv;
   }
-  async setMember(uid: string, patch: { role?: Role; active?: boolean }): Promise<void> {
+  async setMember(uid: string, patch: { role?: Role; active?: boolean; display_name?: string }): Promise<void> {
     if (this.session.role !== 'admin') throw new Error('Only an admin can change memberships.');
     if (uid === this.session.uid) throw new Error('You cannot change your own membership.');
     const cur = await this.store.get<Member>(`${this.tp}/members/${uid}`);
     if (!cur) throw new Error('Member not found.');
-    const next: Member = { ...cur, ...(patch.role ? { role: patch.role } : {}), ...(patch.active === undefined ? {} : { active: patch.active }) };
+    const name = patch.display_name?.trim();
+    if (patch.display_name !== undefined && (!name || name.length > 80)) throw new Error('Enter a name of 1 to 80 characters.');
+    const next: Member = { ...cur, ...(patch.role ? { role: patch.role } : {}), ...(patch.active === undefined ? {} : { active: patch.active }), ...(name ? { display_name: name } : {}) };
     await this.store.set(`${this.tp}/members/${uid}`, next);
-    await this.server.audit({ action: 'member.update', entity: 'member', entity_id: uid, before: { role: cur.role, active: cur.active }, after: { role: next.role, active: next.active } });
+    await this.server.audit({ action: 'member.update', entity: 'member', entity_id: uid, before: { role: cur.role, active: cur.active, display_name: cur.display_name }, after: { role: next.role, active: next.active, display_name: next.display_name } });
   }
 
   private selfMember(): Member { return { uid: this.session.uid, tenant_id: this.session.tenantId, email: this.session.email, display_name: this.session.displayName, role: this.session.role, active: true }; }

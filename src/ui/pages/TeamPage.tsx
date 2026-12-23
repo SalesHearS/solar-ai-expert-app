@@ -56,7 +56,7 @@ export function TeamPage() {
           <tbody>
             {(members.data ?? []).sort((a, b) => a.display_name.localeCompare(b.display_name)).map((m) => (
               <tr key={m.uid}>
-                <td>{m.display_name}</td>
+                <td>{m.display_name}{isAdmin && m.uid !== session.uid && <>{' '}<button onClick={() => { const v = window.prompt(t('team.renamePrompt'), m.display_name); if (v !== null && v.trim() && v.trim() !== m.display_name) run(() => service.setMember(m.uid, { display_name: v }), t('team.saved')); }}>{t('team.rename')}</button></>}</td>
                 <td>{m.email}</td>
                 <td>{isAdmin && m.uid !== session.uid
                   ? <Select label={t('team.col.role')} value={m.role} onChange={(v) => run(() => service.setMember(m.uid, { role: v }), t('team.saved'))} options={roleOptions} />

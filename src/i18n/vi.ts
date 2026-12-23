@@ -625,6 +625,8 @@ export const vi: Record<MessageKey, string> = {
   "auth.err.domain": "Địa chỉ trang này chưa được phép đăng nhập Google. Hãy báo quản trị viên.",
   "auth.err.inApp": "Google không cho đăng nhập trong trình duyệt của ứng dụng này. Hãy mở trang bằng Safari hoặc Chrome.",
   "auth.err.other": "Chưa đăng nhập được ({code}). Hãy thử lại bằng Safari (iPhone) hoặc Chrome (Android).",
+  "team.rename": "Đổi tên",
+  "team.renamePrompt": "Tên hiển thị mới",
   'install.title': "Giá thi công",
   'install.note': "Giữ đúng như công ty gửi: mỗi dòng ghi rõ giá vốn hay giá bán, đã hay chưa gồm VAT. Giá nào là khoảng theo quy mô thì CFO đặt mốc kWp. Chỉ dòng CFO đã xác nhận mới dùng cho báo giá thật.",
   'install.empty': "Chưa có giá thi công. CFO hoặc quản trị nạp từ file giá.",

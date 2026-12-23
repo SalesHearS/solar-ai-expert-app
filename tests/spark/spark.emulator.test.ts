@@ -109,6 +109,14 @@ describe('Spark plan: invitations', () => {
     await expect(updateDoc(doc(team.sy!.db, `tenants/${T}/members/${team.sy!.uid}`), { role: 'admin' })).rejects.toThrow();
     await expect(team.sy!.svc.inviteMember({ email: 'x@y.test', display_name: 'x', role: 'admin' })).rejects.toThrow(/Only an admin/);
   });
+
+  it('an admin can rename a member; nobody else can', async () => {
+    await team.admin!.svc.setMember(team.csmo!.uid, { display_name: 'Cường (CSMO)' });
+    expect((await team.admin!.svc.listMembers()).find((m) => m.uid === team.csmo!.uid)!.display_name).toBe('Cường (CSMO)');
+    await expect(team.admin!.svc.setMember(team.csmo!.uid, { display_name: '  ' })).rejects.toThrow(/1 to 80/);
+    await expect(team.sy!.svc.setMember(team.csmo!.uid, { display_name: 'x' })).rejects.toThrow(/Only an admin/);
+    await team.admin!.svc.setMember(team.csmo!.uid, { display_name: 'csmo' });
+  });
 });
 
 describe('Spark plan: the sales flow with no server', () => {

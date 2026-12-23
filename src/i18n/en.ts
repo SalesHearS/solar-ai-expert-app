@@ -623,6 +623,8 @@ export const en = {
   "auth.err.domain": "This address is not yet allowed for Google sign-in. Tell your administrator.",
   "auth.err.inApp": "Google does not allow sign-in in this app's built-in browser. Open the page in Safari or Chrome.",
   "auth.err.other": "Sign-in did not complete ({code}). Try again in Safari (iPhone) or Chrome (Android).",
+  "team.rename": "Rename",
+  "team.renamePrompt": "New display name",
   'install.title': "Installation prices",
   'install.note': "Kept exactly as the company sent them: each line says whether it is a cost or a selling price and whether VAT is included. A price given as a range by size gets size bands from the CFO. Only lines the CFO has confirmed are used in real quotes.",
   'install.empty': "No installation prices yet. The CFO or an admin loads them from the price file.",
